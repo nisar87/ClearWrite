@@ -474,11 +474,66 @@ public static class ClearWriteInputHost {
   // separated by \u0002 and given last-to-first. A span is replaced only when before+original+after
   // occurs exactly once in the document, the narrowed range reads back as `original`, and copying
   // the selected range yields `original`. Stops at the first span that cannot be verified.
+  const int CaretTailLimit = 20000;
+  class Caret { public System.Windows.Automation.Text.TextPatternRange Range; public string After; }
+
+  static string TextAfter(TextPattern pattern, System.Windows.Automation.Text.TextPatternRange position) {
+    var rest = pattern.DocumentRange.Clone();
+    rest.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, position, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
+    return rest.GetText(CaretTailLimit + 1);
+  }
+
+  // Where the writer's caret is and the text after it; null when that cannot be read.
+  static Caret ReadCaret(string runtimeId) {
+    try {
+      object pattern;
+      var focused = FindEditor(runtimeId);
+      if (focused == null || !focused.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) return null;
+      var selection = ((TextPattern)pattern).GetSelection();
+      if (selection == null || selection.Length != 1) return null;
+      var range = selection[0].Clone();
+      range.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, range, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
+      var after = TextAfter((TextPattern)pattern, range);
+      return after.Length > CaretTailLimit ? null : new Caret { Range = range, After = after };
+    } catch (Exception) { return null; }
+  }
+
+  // Puts the caret back where the writer was, so typing goes on there. Word and Outlook move the
+  // saved position along with the text; elsewhere it is counted back from the end. A position is
+  // used only when the text after it is exactly what it was; otherwise the caret stays after the
+  // last change.
+  static void RestoreCaret(IntPtr target, string runtimeId, Caret caret) {
+    if (caret == null || GetForegroundWindow() != target) return;
+    try {
+      object found;
+      var focused = FindEditor(runtimeId);
+      if (focused == null || !focused.TryGetCurrentPattern(TextPattern.Pattern, out found)) return;
+      var pattern = (TextPattern)found;
+      try {
+        if (caret.Range.GetText(1).Length == 0 && TextAfter(pattern, caret.Range) == caret.After) { caret.Range.Select(); return; }
+      } catch (Exception) { }
+      var counted = pattern.DocumentRange.Clone();
+      counted.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, counted, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
+      var characters = Normalize(caret.After).Length;
+      if (characters > 0) {
+        if (counted.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, System.Windows.Automation.Text.TextUnit.Character, -characters) != -characters) return;
+        counted.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, counted, System.Windows.Automation.Text.TextPatternRangeEndpoint.Start);
+      }
+      if (TextAfter(pattern, counted) == caret.After) counted.Select();
+    } catch (Exception) { }
+  }
+
   static string ReplaceSpans(long id, IntPtr target, string runtimeId, string payload) {
     FocusTarget(target, "The original app could not be focused. Nothing was replaced.");
     var spans = payload.Split('\u0002');
     int applied = 0;
     string problem = "";
+    var caret = ReadCaret(runtimeId);
+    // The user's clipboard is saved once and put back after the last change. If something else is
+    // copied in between, that is what gets put back.
+    Snapshot snapshot = null;
+    uint owned = 0;
+    try {
     foreach (var raw in spans) {
       var parts = raw.Split('\u0001');
       if (parts.Length != 4 || parts[1].Length == 0) { problem = "Invalid change."; break; }
@@ -499,17 +554,17 @@ public static class ClearWriteInputHost {
       if (found.GetText(-1) != original) { problem = "A change could not be located exactly."; break; }
       found.Select();
       Wait(60);
-      var snapshot = TakeSnapshot();
+      if (snapshot == null || GetClipboardSequenceNumber() != owned) snapshot = TakeSnapshot();
       var copiedBefore = GetClipboardSequenceNumber();
-      bool pasted = false;
-      try {
+      owned = copiedBefore;
         Chord(0x43);
-        if (!WaitForClipboard(copiedBefore, 900) || !SameSelection(ReadText(), original)) { problem = "The selected text did not match the change."; break; }
+        bool copied = WaitForClipboard(copiedBefore, 900);
+        owned = GetClipboardSequenceNumber();
+        if (!copied || !SameSelection(ReadText(), original)) { problem = "The selected text did not match the change."; break; }
         WriteText(replacement);
-        var written = GetClipboardSequenceNumber();
+        owned = GetClipboardSequenceNumber();
         if (GetForegroundWindow() != target || FindEditor(runtimeId) == null) { problem = "The original field is no longer active."; break; }
         Chord(0x56);
-        pasted = true;
         // Wait until the editor shows the replacement (it has read the clipboard) before the
         // next span or restoring the user's clipboard; give up waiting after 1.5 s.
         var expectedNow = before + replacement + after;
@@ -520,12 +575,12 @@ public static class ClearWriteInputHost {
           try { if (((TextPattern)pattern).DocumentRange.FindText(expectedNow, false, false) != null) { visible = true; break; } } catch (Exception) { }
         }
         if (!visible) Wait(300);
-        if (GetClipboardSequenceNumber() == written) { try { Restore(snapshot); } catch (Exception) { } }
         applied++;
-      } finally {
-        if (!pasted && GetClipboardSequenceNumber() != copiedBefore) { try { Restore(snapshot); } catch (Exception) { } }
-      }
     }
+    } finally {
+      if (snapshot != null && GetClipboardSequenceNumber() == owned) { try { Restore(snapshot); } catch (Exception) { } }
+    }
+    if (applied > 0) RestoreCaret(target, runtimeId, caret);
     return "{\"id\":" + id + ",\"ok\":true,\"applied\":" + applied + ",\"total\":" + spans.Length + ",\"problem\":\"" + B64(problem) + "\"}";
   }
 

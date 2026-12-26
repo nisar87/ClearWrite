@@ -207,6 +207,19 @@ test('in-place fixes change only the chosen words in a rich document', async () 
   assert.equal(await clipText(), 'marker', 'the clipboard is restored');
 });
 
+test('after in-place fixes the caret is where the writer left it', async () => {
+  for (const back of [0, 6]) {
+    await resetRich();
+    const { runtimeId, text } = fieldRuntimeId(true);
+    await command(`selectrich ${DOCUMENT.replace('\r', '').length - back} 0`);
+    await sleep(100);
+    const spans = spansForEdits(text, [editAt(text, 'mesage', 'message'), editAt(text, 'teh', 'the', 0)]);
+    const result = await replaceSpansInWindow({ target: hwnd, runtimeId, spans });
+    assert.equal(result.applied, 2, result.problem);
+    assert.equal((await command('caret')).after, back);
+  }
+});
+
 test('in-place fixes refuse ambiguous or changed text and change nothing', async () => {
   await resetRich();
   const { runtimeId } = fieldRuntimeId();

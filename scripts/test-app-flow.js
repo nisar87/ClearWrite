@@ -108,7 +108,7 @@ for (const field of ['plain', 'rich']) {
   test(`${field} field: mistakes appear quickly, one click fixes one, Fix all fixes the rest`, async () => {
     await startIn(field);
     const started = Date.now();
-    await ask({ action: 'type', text: 'I recieve teh adress yesterday. ' });
+    await ask({ action: 'type', text: 'I recieve teh adress every week. ' });
     await widgetIs('issues', 'The widget never showed the mistakes');
     console.log(`  ${field}: widget after ${Date.now() - started} ms`);
     await until(async () => (await status()).underlines > 0, 'Underlines never appeared', 4000).then(
@@ -121,10 +121,10 @@ for (const field of ['plain', 'rich']) {
     // One fix: only that word changes and the other mistakes are still counted.
     const index = await inPage('card.html', `window.clearWrite.cardApply('10:13:teh', 0).then(() => 'ok', (error) => error.message)`);
     assert.equal(index, 'ok', listed);
-    await until(async () => /I recieve the adress yesterday\./.test(await read(field)), 'The single fix was not applied');
+    await until(async () => /I recieve the adress every week\./.test(await read(field)), 'The single fix was not applied');
     await widgetIs('issues', 'The remaining mistakes disappeared after one fix');
     assert.equal(await inPage('card.html', `window.clearWrite.cardFixAll().then(() => 'ok', (error) => error.message)`), 'ok');
-    await until(async () => /the address yesterday\./.test(await read(field)), 'Fix all did not fix the rest');
+    await until(async () => /I receive the address every week\./.test(await read(field)), 'Fix all did not fix the rest');
     await widgetIs('clear', 'The widget did not turn green');
   });
 }
@@ -152,4 +152,20 @@ test('text that was already in a field is checked when the field is opened', asy
   await ask({ action: 'set', field: 'rich', text: 'Please chekc the invoice today.' });
   assert.equal((await ask({ action: 'focus', field: 'rich' })).focused, true);
   await widgetIs('issues', 'The existing mistake was not flagged');
+});
+
+test('grammar mistakes only the full check can find are shown, and the check ends', async () => {
+  await startIn('plain');
+  // Spelling is found at once; "have received" and "your email" need the grammar models.
+  await ask({ action: 'type', text: "I has recieved you're email yesterday. " });
+  await widgetIs('issues', 'The widget never showed the mistakes');
+  await until(async () => (await status()).widget?.count >= 3, 'The full check never added its findings', 15_000);
+  await inPage('badge.html', `document.getElementById('badge').click()`);
+  await until(() => inPage('card.html', `document.body.innerText.includes('your') && !document.body.innerText.includes('Still looking')`), 'The list still says it is looking for more');
+});
+
+test('nothing failed behind the scenes', async () => {
+  const log = await readFile(path.join(folder, 'app/startup.log'), 'utf8');
+  assert.doesNotMatch(log, /crashed|unhandled failure/);
+  assert.match(log, /monitor review completed/);
 });

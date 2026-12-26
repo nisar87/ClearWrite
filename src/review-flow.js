@@ -63,6 +63,16 @@ export function carryFindings(before, findings, after, { sameCheck = false } = {
   });
 }
 
+// The quick first result has only spelling and rule findings. Fixes from the check before it
+// (already carried to this text) stay with it, except where the new result says something else.
+export function mergeEarlier(earlier, quick) {
+  const kept = earlier.filter((finding) => {
+    const [start, end] = extent(finding);
+    return !quick.some((other) => { const [from, to] = extent(other); return start < to && from < end; });
+  });
+  return [...kept, ...quick].sort((a, b) => a.start - b.start);
+}
+
 // While the writer is mid-word at the end of the text ("I think we should defini"), a finding on
 // that word is premature. Returns { findings, withheld }.
 export function withoutUnfinishedWord(text, findings = []) {

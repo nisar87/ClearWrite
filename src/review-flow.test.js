@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { composeText } from './finding-edits.js';
-import { carryFindings, isSafe, keepDecisions, safeFindings, surroundings, withoutUnfinishedWord } from './review-flow.js';
+import { carryFindings, isSafe, keepDecisions, mergeEarlier, safeFindings, surroundings, withoutUnfinishedWord } from './review-flow.js';
 
 const find = (text, word, fix, extra = {}) => {
   const start = [...text.slice(0, text.indexOf(word))].length;
@@ -72,4 +72,12 @@ test('a grammar fix is not trusted once the words around it changed', () => {
   assert.equal(typing.confidence, 'review', 'writing on keeps the underline');
   const [own] = carryFindings(before, [findings[0]], 'I has a kat. She walk home.', { sameCheck: true });
   assert.equal(own.confidence, findings[0].confidence);
+});
+
+test('the quick first result keeps earlier grammar fixes it says nothing about', () => {
+  const at = (start, end, text) => ({ start, end, edits: [{ start, end, text }], choice: 0 });
+  const earlier = [at(2, 5, 'have'), at(20, 23, 'goes')];
+  const quick = [at(6, 14, 'received'), at(20, 23, 'went')];
+  assert.deepEqual(mergeEarlier(earlier, quick).map((finding) => finding.edits[0].text), ['have', 'received', 'went']);
+  assert.deepEqual(mergeEarlier([], quick), quick);
 });

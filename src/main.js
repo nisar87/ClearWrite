@@ -3,7 +3,7 @@ import { createUpdateManager } from './updates.js';
 import { existsSync } from 'node:fs';
 import { createMonitorWatchdog } from './monitor-watchdog.js';
 import { createInlineUi } from './inline-ui.js';
-import { carryFindings, findingId, isSafe, keepDecisions, safeFindings, surroundings, withoutUnfinishedWord } from './review-flow.js';
+import { carryFindings, findingId, isSafe, keepDecisions, mergeEarlier, safeFindings, surroundings, withoutUnfinishedWord } from './review-flow.js';
 import { listGeminiModels, streamGemini } from './gemini.js';
 import { MAX_LIVE_DRAFT_LENGTH, prepareLiveDraft, isReadyForLiveProofread, hasProofreadableProse, isUserEditSnapshot, isEligibleMonitorField, isBrowserAddressField, protectUrls, restoreUrls, appendContinuation, preserveOuterWhitespace, matchLineEndings, isSafeCorrection } from './live-proofread.js';
 import { DEFAULT_EXCLUDED_PROCESSES, isMonitoringActive, isRemoteSessionApp, isProcessAllowed, appLabel, seenAppList, monitoringPauseDeadline, normalizeProcessNames } from './monitoring.js';
@@ -37,6 +37,9 @@ const defaultExcludedApps = DEFAULT_EXCLUDED_PROCESSES;
 const MANUAL_REQUEST_TIMEOUT_MS = 60_000;
 // Diagnostic log. Never pass captured text, prompts, or secrets to this function.
 function startup(message) { void appendFile(startupLog, `${new Date().toISOString()} ${message}\n`).catch(() => {}); }
+// What failed and where, never the message: it could quote the writer's text.
+const errorPlace = (error) => `${error?.name || 'Error'} at ${/([\w.-]+\.c?js:\d+)/.exec(error?.stack?.split('\n').find((line) => /^\s+at /.test(line)) || '')?.[1] || 'unknown'}`;
+process.on('unhandledRejection', (error) => startup(`unhandled failure (${errorPlace(error)})`));
 app.setName('ClearWrite');
 if (process.platform === 'win32') app.setAppUserModelId('net.clearwrite.desktop');
 app.setPath('userData', dataDir);
@@ -858,10 +861,20 @@ function reviewUnfinished() {
   return ['editing', 'reviewing'].includes(phase) || Boolean(monitorSession.suggestion?.checkingMore) || settleDebouncer.pending;
 }
 
+// A check nobody waits for must not fail silently: "Still looking for more" would stay for ever.
+function checkInBackground(revision, options) {
+  runMonitorReview(revision, options).catch((error) => {
+    startup(`monitor review crashed (${errorPlace(error)})`);
+    if (!isCurrentRevision(monitorSession, revision)) return;
+    monitorSession = transitionMonitorSession(monitorSession, { type: 'failed', revision, error: 'The check stopped unexpectedly. Try again.' });
+    publishAssistantView();
+  });
+}
+
 function resumeReview({ localOnly = false } = {}) {
   if (!monitoringActive() || pendingWrite || !isReviewableText(monitorSession.text)) return;
   const { revision } = monitorSession;
-  reviewDebouncer.schedule(() => { void runMonitorReview(revision, { localOnly }); });
+  reviewDebouncer.schedule(() => { checkInBackground(revision, { localOnly }); });
 }
 
 function cancelReviewWork() {
@@ -963,14 +976,14 @@ function handleFocusSnapshot(snapshot) {
     } else {
       logMonitorStage(`writing:${snapshot.key}`, `writing detected; ${inlineReview && !panel.visible ? 'inline' : 'panel showing'} (app=${processName}, pinned=${panel.pinned})`);
       const revision = monitorSession.revision;
-      reviewDebouncer.schedule(() => { void runMonitorReview(revision); });
+      reviewDebouncer.schedule(() => { checkInBackground(revision); });
     }
   } else if (monitorSession.phase === 'focused' && (fieldChanged || monitorSession.revision !== previous.revision)
     && state.suggestionStyle === 'inline' && panel.mode !== 'manual' && isReviewableText(snapshot.text)) {
     // Text that was already in the field is checked too, on this PC only: the AI is sent
     // nothing the writer has not worked on.
     const revision = monitorSession.revision;
-    reviewDebouncer.schedule(() => { void runMonitorReview(revision, { localOnly: true }); });
+    reviewDebouncer.schedule(() => { checkInBackground(revision, { localOnly: true }); });
   }
   publishAssistantView();
 }
@@ -1083,6 +1096,12 @@ function learnFrom(text, findings, edited = false) {
   }).catch(() => { /* Learning is optional; a write failure never blocks the user. */ });
 }
 
+// Until the full check is back, grammar fixes found before the last keystrokes stay marked.
+function withEarlierFindings(text, early) {
+  const findings = mergeEarlier(currentFindings(), early.findings);
+  return { ...early, findings, text: composeText(text, findings), needsChoice: unresolvedCount(findings) };
+}
+
 function localSuggestion(text, review, note = '') {
   if (review.error) return null;
   const findings = Array.isArray(review.findings)
@@ -1192,18 +1211,19 @@ async function runMonitorReview(revision, { force = false, localOnly = false } =
   const started = performance.now();
   let suggestion;
   let cacheable = true;
+  let localResult;
   try {
     // Offline only or localOnly: on-device. AI-assisted: provider via the gate, with the
     // on-device result as the fallback when the request fails (the mode is never changed).
     // The on-device result is computed once: it is the fallback, and in the "only when unsure"
     // scope it decides which paragraphs go to the provider.
-    const localResult = proofreadMonitorText(text, {
+    localResult = proofreadMonitorText(text, {
       signal: controller.signal,
       onPartial: (review) => {
         if (controller.signal.aborted || !isCurrentRevision(monitorSession, revision)) return;
         const early = localSuggestion(text, review);
         // A clean early result says nothing yet; wait for the full check before showing a tick.
-        if (early?.supported && early.findings.length) showSuggestion(revision, early, { checkingMore: true });
+        if (early?.supported && early.findings.length) showSuggestion(revision, withEarlierFindings(text, early), { checkingMore: true });
       },
     });
     // The AI is asked only after a slightly longer pause, so quick typing sends fewer requests.
@@ -1333,7 +1353,7 @@ function completePendingWrite() {
     if (cached) monitorSession = transitionMonitorSession(monitorSession, { type: 'suggestion', revision: monitorSession.revision, suggestion: cached.suggestion });
     else if (isReviewableText(monitorSession.text)) {
       const revision = monitorSession.revision;
-      setTimeout(() => { void runMonitorReview(revision, { localOnly: true }); }, 0);
+      setTimeout(() => { checkInBackground(revision, { localOnly: true }); }, 0);
     }
   }
   monitorEditedResult = undefined;
@@ -1459,7 +1479,7 @@ function recheckLocally() {
   const phase = monitorSession.phase === 'away' ? monitorSession.phaseBeforeAway : monitorSession.phase;
   const local = !router.canUseAi() || monitorSession.suggestion?.source === 'local';
   if (local && ['suggestion', 'failed', 'reviewing'].includes(phase) && isReviewableText(monitorSession.text)) {
-    void runMonitorReview(monitorSession.revision, { force: true, localOnly: true });
+    checkInBackground(monitorSession.revision, { force: true, localOnly: true });
   }
   if (panel.mode === 'manual' && manual?.status === 'done' && manual.source === 'local') {
     const selection = manual;

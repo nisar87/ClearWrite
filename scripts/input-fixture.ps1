@@ -38,6 +38,11 @@ public static class FixtureWin {
   public static void SetRich(string text) { SetWindowText(Rich, text); }
   public static string GetRich() { var builder = new System.Text.StringBuilder(GetWindowTextLength(Rich) + 1); GetWindowText(Rich, builder, builder.Capacity); return builder.ToString(); }
   public static void SelectRich(int start, int length) { SetFocus(Rich); SendMessage(Rich, 0xB1, new IntPtr(start), new IntPtr(start + length)); }
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, int[] value, int size);
+  // Real pixels on every monitor, whatever its scaling (this window itself is not DPI-aware).
+  public static int[] PhysicalBounds(IntPtr hWnd) { var edges = new int[4]; Marshal.ThrowExceptionForHR(DwmGetWindowAttribute(hWnd, 9, edges, 16)); return edges; }
+  // Characters between the caret and the end; a rich edit control counts a line break as one.
+  public static int RichCaretFromEnd() { return GetRich().Replace("\r\n", "\n").Length - (int)((SendMessage(Rich, 0xB0, IntPtr.Zero, IntPtr.Zero).ToInt64() >> 16) & 0xFFFF); }
   public static void CreateEdit(IntPtr parent, string text) { Edit = CreateWindowEx(0x200, "EDIT", text, 0x50010080, 10, 10, 480, 24, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); }
   public static void SetText(string text) { SetWindowText(Edit, text); }
   public static string GetText() { var builder = new System.Text.StringBuilder(GetWindowTextLength(Edit) + 1); GetWindowText(Edit, builder, builder.Capacity); return builder.ToString(); }
@@ -93,6 +98,7 @@ $form.Add_Shown({
           [FixtureWin]::SelectRich([int]$parts[1], [int]$parts[2])
         }
         'setrich' { [FixtureWin]::SetRich((Decode $parts[1])) }
+        'caret' { $reply = (@{ after = [FixtureWin]::RichCaretFromEnd() } | ConvertTo-Json -Compress) }
         'richtext' { $reply = (@{ text = (Encode ([FixtureWin]::GetRich())) } | ConvertTo-Json -Compress) }
         'settext' { [FixtureWin]::SetText((Decode $parts[1])) }
         'setclip' { Set-TestClipboard (New-Object System.Windows.Forms.DataObject([System.Windows.Forms.DataFormats]::UnicodeText, (Decode $parts[1]))) }
@@ -101,7 +107,7 @@ $form.Add_Shown({
         'setfiles' { $list = New-Object System.Collections.Specialized.StringCollection; [void]$list.Add((Decode $parts[1])); $data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($list); Set-TestClipboard $data }
         'files' { $reply = (@{ files = (Encode ((@([System.Windows.Forms.Clipboard]::GetFileDropList()) -join '|'))) } | ConvertTo-Json -Compress) }
         'formats' { $reply = (@{ formats = (Encode (([System.Windows.Forms.Clipboard]::GetDataObject().GetFormats()) -join '|')) } | ConvertTo-Json -Compress) }
-        'rect' { $b = $form.Bounds; $reply = (@{ x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height } | ConvertTo-Json -Compress) }
+        'rect' { $b = [FixtureWin]::PhysicalBounds($form.Handle); $reply = (@{ x = $b[0]; y = $b[1]; width = $b[2] - $b[0]; height = $b[3] - $b[1] } | ConvertTo-Json -Compress) }
         'foreground' { $reply = (@{ foreground = ([FixtureWin]::GetForegroundWindow() -eq $form.Handle) } | ConvertTo-Json -Compress) }
         default { $reply = 'unknown' }
       }

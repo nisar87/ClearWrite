@@ -52,3 +52,13 @@ test('streaming sends the selected text and instructions, then emits text deltas
   assert.deepEqual(deltas, ['Hello ', 'there']);
   assert.equal(result.text, 'Hello there');
 });
+
+test('the slow thinking step is turned off only for models that allow it', async () => {
+  const bodies = {};
+  for (const model of ['gemini-2.5-flash', 'gemini-2.5-pro']) {
+    await streamGemini({ apiKey: 'k', model, input: 'x', instructions: 'y', onDelta: () => {},
+      fetchImpl: async (_url, options) => { bodies[model] = JSON.parse(options.body); return new Response('data: {"candidates":[]}\n\n'); } });
+  }
+  assert.deepEqual(bodies['gemini-2.5-flash'].generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal('thinkingConfig' in bodies['gemini-2.5-pro'].generationConfig, false);
+});

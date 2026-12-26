@@ -23,6 +23,39 @@ test('every page loads the shared design tokens before its own styles', () => {
   }
 });
 
+test('no page uses inline scripts, inline styles or outside content', () => {
+  for (const page of ['index.html', 'assistant.html', 'badge.html', 'card.html', 'underlines.html']) {
+    const html = read(page);
+    assert.match(html, /Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';/, page);
+    assert.doesNotMatch(html, /\sstyle="|<style|\son[a-z]+="|<script(?![^>]*\ssrc=)|unsafe-inline/, page);
+    assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//, page);
+  }
+});
+
+test('the popups build their content without parsing HTML', () => {
+  for (const script of ['card.js', 'badge.js', 'underlines.js']) {
+    assert.doesNotMatch(read(script), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, script);
+  }
+});
+
+test('every action the popups send exists in the preload bridge', () => {
+  const preload = readFileSync(new URL('./preload.cjs', import.meta.url), 'utf8');
+  const offered = new Set([...preload.matchAll(/^\s+(\w+): \(/gm)].map((match) => match[1]));
+  for (const script of ['card.js', 'badge.js', 'underlines.js']) {
+    const source = read(script);
+    const used = [...source.matchAll(/(?:call|send)\([^'\n]*'(\w+)'/g), ...source.matchAll(/'(card[A-Z]\w+)'/g), ...source.matchAll(/api\??\.(\w+)\(/g)].map((match) => match[1]);
+    assert.ok(used.length >= 3, script);
+    assert.deepEqual([...new Set(used)].filter((name) => !offered.has(name)), [], script);
+  }
+});
+
+test('every icon the popup uses is defined', () => {
+  const html = read('card.html');
+  const defined = new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map((match) => match[1]));
+  const used = [...html.matchAll(/<use href="#([^"]+)"/g), ...read('card.js').matchAll(/'#?(i-[a-z-]+)'/g)].map((match) => match[1]);
+  assert.deepEqual(used.filter((id) => !defined.has(id)), []);
+});
+
 test('every icon the main window uses is defined', () => {
   const html = read('index.html');
   const defined = new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map((match) => match[1]));

@@ -40,7 +40,7 @@ export function normalizeEnglishDialect(value) {
   return value;
 }
 
-export const OFFLINE_MIGRATION_NOTICE = 'ClearWrite now checks your writing on this device by default (Offline only). Your AI provider settings are kept. Choose AI-assisted on the Live writing page if you want to use them again.';
+export const OFFLINE_MIGRATION_NOTICE = 'ClearWrite now checks your writing on this device by default (Offline only). Your AI provider settings are kept. Choose AI-assisted on Home if you want to use them again.';
 
 // Reads saved preferences. Existing installs (which predate the mode setting) move to Offline
 // only, keep their provider settings, and keep the dialect they were already using (Indian
@@ -59,7 +59,7 @@ export function migrateProofreadingPreferences(raw) {
 export class OfflineModeError extends Error {
   constructor(action = 'correct') {
     super(actionRequiresAi(action)
-      ? 'This action needs AI-assisted mode. Choose AI-assisted on the Live writing page to use it.'
+      ? 'This action needs AI-assisted mode. Choose AI-assisted on Home to use it.'
       : 'Offline only mode is on, so no text is sent to an AI provider.');
     this.name = 'OfflineModeError';
     this.code = 'OFFLINE_MODE';

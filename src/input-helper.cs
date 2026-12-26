@@ -585,8 +585,10 @@ public static class ClearWriteInputHost {
     long.TryParse(parts[0], out id);
     try {
       if (parts.Length < 2) throw new InvalidOperationException("Invalid request.");
-      FlushPendingRestore(true);
       var action = parts[1];
+      // Measuring words never touches the clipboard, so it must not cut short the wait that lets a
+      // slow app finish pasting.
+      FlushPendingRestore(action != "word-bounds");
       long target = parts.Length > 2 ? long.Parse(parts[2]) : 0;
       if (action == "validate") {
         var size = Marshal.SizeOf(typeof(INPUT));

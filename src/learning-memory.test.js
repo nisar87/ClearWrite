@@ -80,3 +80,9 @@ test('the memory persists on disk, can forget one pattern or everything, and ski
     assert.deepEqual(stored.patterns, []);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('a learned fix lands on the right word after letters that change length in lower case', async () => {
+  const { applyLearning } = await import('./learning-memory.js');
+  const learned = applyLearning('İstanbul is Teh best', [], [{ from: 'teh', to: 'the', accepts: 3, rejects: 0 }]);
+  assert.deepEqual(learned.findings.map((finding) => [finding.original, finding.confidence]), [['Teh', 'high']]);
+});

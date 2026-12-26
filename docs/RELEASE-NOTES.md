@@ -4,6 +4,19 @@ Windows x64 personal/noncommercial beta. Download the Setup EXE for normal
 installation, or extract the entire ZIP and run ClearWrite.exe. Node.js/npm,
 developer tools and separate dictionary downloads are not required.
 
+## New in this version
+
+- New on-device checking engine: far more grammar mistakes fixed, far fewer false alarms.
+- Suggestions where you write: underlines, a corner widget, a list of every fix, and Fix all
+  for the changes that are safe without reading each one.
+- First findings appear before the full check ends. Marks stay while you keep typing, and the
+  word you are still typing is not called a mistake.
+- Text already in a field is checked on this PC when you open the field. In AI-assisted mode
+  it is not sent to the AI unless you change it or ask for a check.
+- After one fix, the remaining suggestions stay available.
+- Faster start: the Windows helpers now ship compiled.
+- The download is larger (two grammar models, 236 MB) and checking uses roughly 1 GB of memory.
+
 ## Included
 
 - Setup-installed clients can check GitHub for updates automatically or manually,

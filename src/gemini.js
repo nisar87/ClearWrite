@@ -51,6 +51,10 @@ function appendText(payload, onDelta) {
   return text;
 }
 
+// Proofreading does not need the model's long "thinking" step, which more than doubles the wait.
+// Only for the Flash models documented to accept turning it off.
+const canSkipThinking = (model) => /^gemini-2\.5-flash/.test(model);
+
 export async function streamGemini({ apiKey, model, input, instructions, signal, onDelta, fetchImpl = fetch }) {
   if (!/^[\w.-]+$/.test(model)) throw new Error('Choose a valid Gemini model.');
   const response = await request(`${API_ROOT}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, apiKey, {
@@ -60,7 +64,7 @@ export async function streamGemini({ apiKey, model, input, instructions, signal,
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: instructions }] },
       contents: [{ role: 'user', parts: [{ text: input }] }],
-      generationConfig: { temperature: 0.2 },
+      generationConfig: { temperature: 0.2, ...(canSkipThinking(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
     }),
   }, fetchImpl);
   if (!response.body) throw new Error('Gemini did not return a response stream.');

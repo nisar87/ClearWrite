@@ -34,6 +34,8 @@ for (const component of ['offline', 'windows']) {
     assert.equal(createHash('sha256').update(await readFile(path.join(folder, 'Interop.UIAutomationClient.dll'))).digest('hex'), manifest.sha256);
   }
 }
+await readFile(path.join(app, 'assets/icon.ico'));
+for (const name of ['input-helper', 'focus-native', 'editor-reader', 'native-editor-reader']) await readFile(path.join(app, 'src/compiled', `${name}.dll`));
 for (const name of ['GETTING-STARTED.md', 'CLEARWRITE-LICENSE.txt', 'SIWC-DEVKIT-LICENSE.txt', 'THIRD_PARTY_NOTICES.md']) await readFile(path.join(directory, name));
 if (build.dependencies['electron-updater']) {
   const yaml = createRequire(import.meta.url)('js-yaml');

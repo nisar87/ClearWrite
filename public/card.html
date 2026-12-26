@@ -3,22 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';">
-  <title>ClearWrite suggestion</title>
+  <title>ClearWrite suggestions</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="popups.css">
 </head>
 <body class="card-body">
-  <section id="card" class="card" aria-live="polite">
-    <header><span id="card-kind" class="card-kind"></span><button id="card-close" class="card-close" type="button" aria-label="Close" title="Close">×</button></header>
-    <p id="card-message" class="card-message"></p>
-    <div class="card-change"><s id="card-original"></s></div>
+  <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-close" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 3.5v5.2M8 12.2h.01"/></symbol>
+      <symbol id="i-more" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></symbol>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5.5 11.5l4 4 9-9"/><path d="M5.5 19.5h13" opacity=".55"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- One suggestion, beside an underlined word -->
+  <section id="card" class="popup card" aria-label="Suggestion" hidden>
+    <header class="card-head">
+      <span id="card-kind" class="card-kind"></span>
+      <button id="card-close" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="card-change" class="card-change"></p>
     <div id="card-options" class="card-options"></div>
-    <footer>
-      <button id="card-ignore" class="card-link" type="button">Dismiss</button>
-      <button id="card-add" class="card-link" type="button">Add to dictionary</button>
-      <button id="card-all" class="card-link card-all" type="button">See all in ClearWrite</button>
-    </footer>
+    <p id="card-message" class="card-message"></p>
     <p id="card-error" class="card-error" role="alert"></p>
+    <footer class="card-foot">
+      <button id="card-ignore" class="link-button" type="button">Dismiss</button>
+      <button id="card-add" class="link-button" type="button">Add to dictionary</button>
+      <button id="card-all" class="link-button strong" type="button">See all</button>
+    </footer>
+  </section>
+
+  <!-- Every suggestion for the field, opened from the corner widget -->
+  <section id="list" class="popup list" aria-label="ClearWrite suggestions" hidden>
+    <header class="list-head">
+      <span class="list-mark" aria-hidden="true"><svg><use href="#i-logo"/></svg></span>
+      <div class="list-titles"><strong id="list-title" role="status"></strong><span id="list-sub"></span></div>
+      <button id="list-undo" class="quiet-button" type="button" hidden>Undo</button>
+      <button id="list-fix" class="primary-button" type="button" hidden></button>
+      <button id="list-close" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+    </header>
+    <p id="list-note" class="list-note" hidden>This app can’t be edited directly. Copy the corrected text and paste it over yours.</p>
+    <div id="list-rows" class="list-rows" role="list" aria-label="Suggestions"></div>
+    <div id="list-empty" class="list-empty" hidden>
+      <span id="list-empty-icon" class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+      <strong id="list-empty-title"></strong>
+      <span id="list-empty-detail"></span>
+      <button id="list-empty-open" class="quiet-button" type="button">Open ClearWrite</button>
+    </div>
+    <footer class="list-foot">
+      <div class="rewrite" role="group" aria-label="Rewrite the text with AI">
+        <button class="rewrite-button" type="button" data-action="clearer">Rephrase</button>
+        <button class="rewrite-button" type="button" data-action="professional">Professional</button>
+        <button class="rewrite-button" type="button" data-action="friendly">Friendly</button>
+        <button id="list-more" class="icon-button" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="list-menu"><svg class="icon dots"><use href="#i-more"/></svg></button>
+      </div>
+      <p id="list-hint" class="list-hint">Rewriting needs AI-assisted mode. <button id="list-hint-open" class="link-button strong" type="button">Set it up</button></p>
+      <div id="list-error" class="list-error" role="alert" hidden><span id="list-error-text"></span><button id="list-error-close" class="icon-button" type="button" aria-label="Dismiss message"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    </footer>
+    <div id="list-menu" class="menu" role="menu" aria-label="More options" hidden>
+      <button id="menu-pause" type="button" role="menuitem">Pause in this app</button>
+      <button id="menu-open" type="button" role="menuitem">Open ClearWrite</button>
+      <button id="menu-settings" type="button" role="menuitem">Settings</button>
+    </div>
   </section>
   <script src="card.js"></script>
 </body>

@@ -21,6 +21,15 @@ for (const name of ['src', 'public', 'assets', 'LICENSE', 'SIWC-DEVKIT-LICENSE.t
   });
 }
 
+// Compile the Windows helpers once here instead of at every start (see src/native-types.ps1).
+for (const script of ['input-helper.ps1', 'focus-monitor.ps1']) {
+  const reply = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'src', script)], {
+    encoding: 'utf8', timeout: 120_000, env: { ...process.env, CLEARWRITE_COMPILE_NATIVE: '1', CLEARWRITE_READER_VALIDATE: '1' },
+  });
+  if (reply.trim() !== 'ok') throw new Error(`${script} did not compile: ${reply}`);
+}
+for (const name of ['input-helper', 'focus-native', 'editor-reader', 'native-editor-reader']) await readFile(path.join(appDir, 'src/compiled', `${name}.dll`));
+
 const bundled = new Map();
 // `parent` is the package folder (inside the app) whose dependency this is. A second version of
 // a package already placed at the top level is nested under the package that needs it, which is
@@ -114,7 +123,7 @@ await build({
       { from: path.join(root, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
       { from: path.join(root, 'LICENSE'), to: 'CLEARWRITE-LICENSE.txt' },
     ],
-    win: { executableName: 'ClearWrite', signExecutable: false, requestedExecutionLevel: 'asInvoker' },
+    win: { icon: path.join(root, 'assets/icon.ico'), executableName: 'ClearWrite', signExecutable: false, requestedExecutionLevel: 'asInvoker' },
     nsis: {
       oneClick: false, perMachine: false, allowElevation: false,
       allowToChangeInstallationDirectory: true, createDesktopShortcut: true,

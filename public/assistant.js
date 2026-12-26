@@ -248,7 +248,7 @@ function render(state) {
   $('actions').querySelectorAll('[data-action]').forEach((button) => {
     const offered = available.includes(button.dataset.action);
     button.classList.toggle('hidden', !offered);
-    // Correct always works (on-device in Offline only). Rewrite, tone, continue and reply need AI.
+    // Correct always works (on-device in On this PC only). Rewrite, tone, continue and reply need AI.
     const needsAi = button.dataset.action !== 'correct';
     const blocked = needsAi && !state.aiAvailable;
     button.disabled = blocked;
@@ -262,7 +262,7 @@ function render(state) {
   show('ai-hint', menuVisible && !state.aiAvailable);
   $('ai-hint').textContent = state.proofreadingMode === 'ai'
     ? `Rewrite, tone and reply actions need ${state.providerName}; set it up in Settings. Correct works on this device.`
-    : 'Offline only: Correct runs on this device. Rewrite, tone and reply actions need AI-assisted mode.';
+    : 'On this PC only: Correct runs on this device. Rewrite, tone and reply actions need AI-assisted mode.';
   if (state.status === 'error' && state.detail) $('inline-error').textContent = state.detail;
 
   show('cancel-button', working);
@@ -275,7 +275,7 @@ function render(state) {
   $('apply-button').disabled = editing && $('suggestion-edit').value === state.text;
 
   $('privacy-line').textContent = state.proofreadingMode !== 'ai'
-    ? 'Offline only: checked on this device; nothing is sent'
+    ? 'On this PC only: checked on this device; nothing is sent'
     : manual
     ? `Sent to ${state.providerName} only when you choose an AI action`
     : state.status === 'paused'

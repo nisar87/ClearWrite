@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { correctByParagraph, createParagraphCache, splitParagraphs } from './paragraph-review.js';
+import { correctByParagraph, createParagraphCache, linesOf, splitParagraphs } from './paragraph-review.js';
 import { createProofreadingRouter } from './proofreading-mode.js';
 
 const fix = (text) => text.replace(/teh/g, 'the').replace(/recieve/g, 'receive');
@@ -82,4 +82,39 @@ test('only paragraphs the device is unsure about are sent; the rest never leave'
   assert.equal(review.skipped, 2);
   assert.deepEqual(review.sentRanges, [[pieces[2].start, pieces[2].end]]);
   assert.equal(review.output, text.replace('recieve', 'receive'), 'unsent paragraphs keep their text');
+});
+
+test('a rejected rewrite does not count as an AI result, now or from memory', async () => {
+  const text = 'Please send teh report by friday.\n\nI will recieve the files tomorrow.';
+  const cache = createParagraphCache();
+  let calls = 0;
+  const correct = async (paragraph) => { calls += 1; return paragraph.startsWith('Please') ? 'Something else entirely, with no words in common whatsoever, sorry about it.' : fix(paragraph); };
+  for (let round = 0; round < 2; round += 1) {
+    const review = await correctByParagraph(text, { correct, cache });
+    assert.equal(review.sentRanges.length, 1);
+    assert.ok(review.sentRanges[0][0] > 30);
+    assert.ok(review.output.startsWith('Please send teh'));
+  }
+  assert.equal(calls, 2, 'the rewrite is remembered, not requested again');
+});
+
+test('text that was in the field before is not sent until it is changed', async () => {
+  const run = async (before, after, cache = createParagraphCache()) => {
+    const sent = [];
+    const review = await correctByParagraph(after, { correct: async (paragraph) => { sent.push(paragraph); return fix(paragraph); }, cache, opened: linesOf(before) });
+    return { sent, output: review.output };
+  };
+  const quote = 'On Monday Sam wrote: we recieve many orders.';
+  const reply = 'Thanks, I will send teh list.';
+  for (const gap of ['\n\n', '\n', '\r\n', '\r', '\r\r']) {
+    const { sent, output } = await run(quote, `${reply}${gap}${quote}`);
+    assert.deepEqual(sent, [reply], JSON.stringify(gap));
+    assert.equal(output, `${fix(reply)}${gap}${quote}`);
+  }
+  assert.deepEqual((await run(quote, `${quote} Is that right?`)).sent, [`${quote} Is that right?`], 'a changed line is sent');
+  const cache = createParagraphCache();
+  await run('', reply, cache);
+  const later = await run(reply, reply, cache);
+  assert.deepEqual(later.sent, []);
+  assert.equal(later.output, fix(reply), 'a remembered result is still used');
 });

@@ -27,3 +27,21 @@ export function cardPlacement(word, area, width, height) {
     height,
   };
 }
+
+// The suggestion list opens above the widget when there is room, else below it, else on the
+// roomier side; right-aligned to the widget and always inside the work area.
+export function listPlacement(badgeRect, area, width, height) {
+  const gap = 4;
+  const w = Math.min(width, area.width);
+  const h = Math.min(height, area.height);
+  const above = badgeRect.y - gap - area.y;
+  const below = area.y + area.height - (badgeRect.y + badgeRect.height + gap);
+  const goAbove = above >= h || (below < h && above >= below);
+  const top = goAbove ? badgeRect.y - gap - h : badgeRect.y + badgeRect.height + gap;
+  return {
+    x: Math.round(clamp(badgeRect.x + badgeRect.width - w, area.x, area.x + area.width - w)),
+    y: Math.round(clamp(top, area.y, area.y + area.height - h)),
+    width: Math.round(w),
+    height: Math.round(h),
+  };
+}

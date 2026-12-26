@@ -36,7 +36,9 @@ copy-only, and elevated/remote/protected windows may not work automatically.
 
 ## Optional ChatGPT
 
-The ChatGPT component is included; no DevKit installation is required.
+Automatic releases do not include ChatGPT sign-in; Settings then shows it as not
+installed, and Gemini or Offline only can be used instead. In a build that does
+include it, no DevKit installation is required.
 Choose ChatGPT in Settings, click Continue with ChatGPT, sign in using YOUR
 account in the browser and authorise plan usage. Then select a returned model
 and choose AI-assisted on the Home page.
@@ -63,7 +65,7 @@ enable AI-assisted. Provider billing and limits are separate.
 ## Updates
 
 Setup-installed copies check GitHub 20 seconds after startup and every six hours.
-Settings > Updates has a manual check and an automatic-check toggle. Updates are
+Settings › Appearance & updates has a manual check and an automatic-check toggle. Updates are
 separate from AI/offline proofreading; GitHub receives normal network metadata,
 never your writing, personal dictionary or AI credentials.
 

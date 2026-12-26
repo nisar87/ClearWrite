@@ -46,9 +46,39 @@ The `grammar` split (20 cases: articles, agreement, repeated words, contractions
 
 Enabling every rule mainly adds style rewrites (for example "I'm" -> "I am") and does not improve exact corrections, so the defaults are kept. Not detected on the device: subject-verb agreement ("The report are"), your/you're, apostrophes in plurals, sentence capitalisation and a missing space after a period. Detected but left for the writer to choose (two options): "Its"/"It's", "Lets"/"Let's", "Their"/"They're". `dont` -> `don't` became an exact fix after the ranker stopped discarding Harper's contraction candidates. Set `CLEARWRITE_HARPER_RULES=all` (benchmark only) to repeat the comparison.
 
-## On-Device Grammar Model (CI, 2026-11-11)
+## Grammar Taggers And Rules (2026-12-26)
 
-Measured on the GitHub `windows-latest` runner with the larger benchmark (60 grammar, 40 held-out, 40 clean-prose cases; `scripts/evaluate-gec-model.js`, CI job `model-eval`):
+The engine now combines Harper's spelling, deterministic rules (`src/grammar-rules.js`) and two GECToR taggers behind `src/model-filter.js`. This replaces the t5-tiny model described in the older section below.
+
+`writing-cases.json` holds everyday mistakes, many typical of people writing English as a second language. Its `dev` split was used to build the rules and thresholds. Its `heldout` split was only measured: keep its sentences out of rules and word lists.
+
+| End to end | Previous engine | Now |
+| --- | ---: | ---: |
+| `writing-cases` dev, corrected exactly (158) | 58 | 149 |
+| `writing-cases` held out, corrected exactly (80) | 26 | 69 |
+| `writing-cases` correct sentences flagged (100) | 14 | 0 |
+| `offline-cases` grammar / holdout, corrected exactly | 42 of 60 / 27 of 40 (gate minimum) | 60 / 40 |
+
+`correct-sentences.json` holds 307 correct sentences written to break the rules one by one. None may change at `high` confidence ("Fix all"); `benchmark-gate.js` checks this and both `writing-cases` splits.
+
+A rule is `high` only when its pattern has no correct reading, or when the grammar models, reading the sentence without the rule's change, make the same correction. Otherwise it is `review`.
+
+Changes to published English that had not been used for tuning, American dialect. Every set was measured once, then its failures were used to fix general causes before the next set. The text comes from the UD English GUM (written genres) and PUD treebanks, not redistributed here:
+
+| Set | Sentences | Changed at `high` | Changed at `review` only |
+| --- | ---: | ---: | ---: |
+| 1 | 250 | 8 | 8 |
+| 2 | 250 | 1 | 25 |
+| 3 | 250 | 5 | 10 |
+| 4 | 250 | 5 | 12 |
+| 5 | 350 | 4 | 12 |
+| 6 (last) | 400 | 2 | 18 |
+
+These counts include real mistakes in the source texts ("posession", "settlements was") and British spellings checked as American. The `holdout` split of `offline-cases.json` is no longer unseen: general rules were added after its failures were inspected. The timing samples use a new sentence every time, because results are cached per sentence.
+
+## Previous Grammar Model, t5-tiny (CI, 2026-11-11, replaced)
+
+Measured on the GitHub `windows-latest` runner with the larger benchmark (60 grammar, 40 held-out, 40 clean-prose cases; the evaluation script has since been removed):
 
 | Configuration | Grammar exact (60) | Held-out exact (40) | Wrong changes | Clean sentences changed (40) |
 | --- | ---: | ---: | ---: | ---: |
@@ -64,7 +94,7 @@ The filter (`src/model-filter.js`) keeps one-word substitutions whose bundled wo
 
 Only Harper spelling findings and single-word typo findings are expanded. Mnemonist's SymSpell implementation searches bounded prefixes in a 30,000-word index. Full-word typo cost filters the results. A score combines spelling cost, unigram frequency and adjacent-word bigram association; punctuation separates context. A clear statistical winner or an agreeing basic-ranker winner may enter the proposed text. A single Harper recommendation remains available as before. Harper validates selected words in the configured dialect. Actual replacement in another application still requires the user's existing Apply action.
 
-There are no word-specific correction pairs or sentence-specific verb lists. Score weights and margins are heuristic starting points, not learned or calibrated confidence probabilities. The model uses published corpus statistics, not user typing or provider responses. Names, technical vocabulary, rare words, code, Roman Urdu, grammar insertions and real-word confusions remain limitations. Clean real words are not automatically replaced merely because a more common neighbor exists.
+The spelling ranker has no word-specific correction pairs; the grammar rules use closed word classes and small word lists. Score weights and margins are heuristic starting points, not learned or calibrated confidence probabilities. The model uses published corpus statistics, not user typing or provider responses. Names, technical vocabulary, rare words, code, Roman Urdu, grammar insertions and real-word confusions remain limitations. Clean real words are not automatically replaced merely because a more common neighbor exists.
 
 ## Rebuild Data
 

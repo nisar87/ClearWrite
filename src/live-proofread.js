@@ -1,5 +1,5 @@
 export const MAX_LIVE_DRAFT_LENGTH = 6000;
-export const MIN_LIVE_DRAFT_LENGTH = 12;
+export const MIN_LIVE_DRAFT_LENGTH = 6;
 
 const URL_PATTERN = /\b(?:(?:https?|ftp):\/\/|www\.)[^\s<>"'`]+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:\/[^\s<>"'`]*)?/giu;
 const EMAIL_PATTERN = /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/giu;
@@ -50,10 +50,13 @@ export function isEligibleMonitorField(snapshot) {
     !isBrowserAddressField(snapshot);
 }
 
-export function hasProofreadableProse(value) {
+// "I went home.Then I slept": two sentences without a space, not a web address.
+const isMissingSpace = (url) => /^\p{Ll}+\.\p{Lu}\p{Ll}+$/u.test(url);
+
+export function hasProofreadableProse(value, minimum = MIN_LIVE_DRAFT_LENGTH) {
   if (typeof value !== 'string') return false;
-  const prose = value.replace(URL_PATTERN, ' ').replace(EMAIL_PATTERN, ' ').trim();
-  if (prose.length < MIN_LIVE_DRAFT_LENGTH) return false;
+  const prose = value.replace(URL_PATTERN, (url) => (isMissingSpace(url) ? url : ' ')).replace(EMAIL_PATTERN, ' ').trim();
+  if (prose.length < minimum) return false;
   const words = prose.match(/[\p{L}]+(?:['’][\p{L}]+)*/gu) || [];
   return words.length >= 2 && words.filter((word) => word.length >= 2).length >= 2;
 }
@@ -69,6 +72,7 @@ export function protectUrls(value) {
   while (value.includes(prefix)) prefix = `_${prefix}`;
   const urls = [];
   const input = value.replace(URL_PATTERN, (url) => {
+    if (isMissingSpace(url)) return url;
     const token = `${prefix}${urls.length}__`;
     urls.push({ token, url });
     return token;
@@ -79,7 +83,7 @@ export function protectUrls(value) {
 export function restoreUrls(value, protectedDraft) {
   if (!protectedDraft.urls.length) return value;
   if (protectedDraft.urls.some(({ token }) => !value.includes(token))) return protectedDraft.original;
-  return protectedDraft.urls.reduce((text, { token, url }) => text.replace(token, url), value);
+  return protectedDraft.urls.reduce((text, { token, url }) => text.replace(token, () => url), value);
 }
 
 export function appendContinuation(original, continuation) {

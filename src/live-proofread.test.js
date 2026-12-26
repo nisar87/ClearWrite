@@ -4,8 +4,8 @@ import { appendContinuation, hasProofreadableProse, isBrowserAddressField, isEli
 
 test('live drafts trim surrounding whitespace and wait for enough context', () => {
   assert.equal(prepareLiveDraft('  A short draft.  '), 'A short draft.');
-  assert.equal(isReadyForLiveProofread('A short dra'), false);
-  assert.equal(isReadyForLiveProofread('A short draft.'), true);
+  assert.equal(isReadyForLiveProofread('Hi yo'), false);
+  assert.equal(isReadyForLiveProofread('helo ther'), true);
 });
 
 test('live drafts reject non-text and enforce a bounded request size', () => {
@@ -113,4 +113,17 @@ test('regression: a correct fix of a short, heavily misspelled sentence is not r
   assert.equal(isSafeCorrection('i has a eror in this sentense', 'I have an error in this sentence.'), true);
   assert.equal(isSafeCorrection('teh qick brwn fox jumpd ovr teh lazy dog', 'The quick brown fox jumped over the lazy dog.'), true);
   assert.equal(isSafeCorrection('Can we meet tomorrow to discuss the budget plan?', 'Let us schedule a call next week about finances and planning?'), false);
+});
+
+test('a link containing dollar signs comes back unchanged', async () => {
+  const { protectUrls, restoreUrls } = await import('./live-proofread.js');
+  const text = 'see https://example.com/?a=$$b&c=$& now';
+  const kept = protectUrls(text);
+  assert.equal(restoreUrls(kept.input, kept), text);
+});
+
+test('a missing space between sentences is not mistaken for a web address', async () => {
+  const { protectUrls } = await import('./live-proofread.js');
+  assert.equal(protectUrls('I went home.Then I slept').urls.length, 0);
+  assert.equal(protectUrls('See example.com and www.Site.Org today').urls.length, 2);
 });

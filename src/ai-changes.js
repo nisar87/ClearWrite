@@ -158,6 +158,7 @@ export function aiFindings(original, corrected) {
       ignored: false,
       appliedLocally: !risks.length,
       kind: risks.length ? 'AI-check' : 'AI',
+      confidence: risks.length ? 'review' : 'high',
       risks,
       start: hunk.start,
       end: hunk.end,

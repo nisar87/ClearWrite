@@ -10,5 +10,7 @@ $references = @(
   ([System.Windows.Rect].Assembly.Location)
   'System.dll'
 )
-Add-Type -Path (Join-Path $PSScriptRoot 'input-helper.cs') -ReferencedAssemblies $references
+. (Join-Path $PSScriptRoot 'native-types.ps1')
+Import-ClearWriteTypes 'input-helper' @('input-helper.cs') $references
+if ($env:CLEARWRITE_COMPILE_NATIVE -eq '1') { 'ok'; exit }
 [ClearWriteInputHost]::Run()

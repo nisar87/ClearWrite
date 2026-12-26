@@ -1,0 +1,396 @@
+{
+ "about": "Correct sentences that must not be changed. 'sentences' are grouped by the rule or habit they try to break; 'nonAmerican' are right in British, Australian, Canadian and Indian English. At most 'review' findings are tolerated; changes at 'high' confidence fail the gate.",
+ "sentences": {
+  "reported": [
+   "Its important role in the project is well known.",
+   "The town is famous for its great views.",
+   "The restaurant lost its good reputation.",
+   "By its very nature, the work is slow.",
+   "Its time has come.",
+   "The leaflet lists its possible side effects.",
+   "Your welcome email is ready.",
+   "Your invited guests have arrived.",
+   "If it gets worse then call me.",
+   "If you need more then let me know.",
+   "We should put less focus on speed.",
+   "The school puts less emphasis on grades.",
+   "The might of the Roman army was feared.",
+   "Do you kids want some ice cream?",
+   "What would you recommend to improve my English?",
+   "The long wait you mentioned was worth it.",
+   "We talked about it at Sunday lunch.",
+   "They met at Friday prayers.",
+   "I learned that song in Sunday school.",
+   "I saw more good than bad in him.",
+   "He is understanding and kind.",
+   "What it is is a problem.",
+   "He came in in a hurry.",
+   "She logged in in time for the meeting.",
+   "The report evidences a clear trend.",
+   "I am asking since nobody replied.",
+   "I will check when he will arrive.",
+   "Lets people share files with each other.",
+   "Loop over i and j to fill the table.",
+   "Let him to whom the letter is addressed open it."
+  ],
+  "question word order": [
+   "What you see is what you get, right?",
+   "What he said was true, wasn't it?",
+   "When you are ready, shall we go?",
+   "How you do it is up to you, isn't it?",
+   "Where we live is quiet, don't you think?",
+   "When you visit Rome do you stay in a hotel?",
+   "Why he left is still unclear, isn't it?"
+  ],
+  "embedded question": [
+   "Do you know what is the matter?",
+   "I wonder what is in the box.",
+   "Do you know who is coming?",
+   "Tell me what is wrong with it.",
+   "I know where it is.",
+   "We asked him what was going on."
+  ],
+  "repeated words": [
+   "The one I gave her her mother had bought.",
+   "I know that that is true.",
+   "He had had enough by then.",
+   "What they do do well is listen.",
+   "Many many thanks for your help.",
+   "What we are are friends.",
+   "It was a long long time ago.",
+   "The form was filled in in pencil.",
+   "The road goes on on the other side.",
+   "What matters to you you should keep."
+  ],
+  "contractions": [
+   "He sat by the fire, as was his wont.",
+   "She was wont to complain about the noise.",
+   "The speech was full of cant and empty promises.",
+   "Ill health forced him to retire.",
+   "Ill will between them lasted for years.",
+   "Ill treatment of animals is a crime.",
+   "The nurse saw that he was ill again.",
+   "The list of hes and shes made no sense."
+  ],
+  "he don't": [
+   "Those who like it don't complain.",
+   "You and he don't have to come.",
+   "The people who know her don't worry.",
+   "The friends who visit him don't stay long.",
+   "People who need it don't ask for it.",
+   "Does she help if they don't?"
+  ],
+  "lets": [
+   "Lets users export their data.",
+   "Lets teams work together in one place.",
+   "Lets staff approve requests.",
+   "He lets the dog out at six.",
+   "Lets visitors book a table online.",
+   "She lets go of old worries easily."
+  ],
+  "lower-case i": [
+   "The loop variable i starts at zero.",
+   "Set i to the length of the list.",
+   "The value of i is printed twice.",
+   "For each i in the list, print the name.",
+   "Compare i with j before the swap.",
+   "If i is odd, skip the row."
+  ],
+  "days, months, places": [
+   "She has an august presence in the room.",
+   "Demonstrators will march on the capital.",
+   "You may leave early today.",
+   "The soldiers may march at dawn.",
+   "We may see rain by the evening.",
+   "The band will march in the parade."
+  ],
+  "could of": [
+   "The must of the grapes smelled sweet.",
+   "He would of course agree with you.",
+   "The might of the storm surprised everyone.",
+   "You could, of all people, do better.",
+   "The might of nations fades.",
+   "She should of course be invited."
+  ],
+  "after did": [
+   "Do you guys need a lift?",
+   "Do you folks sell bread?",
+   "It didn't used to be like this.",
+   "Don't left-click on the icon.",
+   "Do we parents get a vote?",
+   "He did not found the company alone.",
+   "Did it hurt when you fell?",
+   "What it does not show is the cost."
+  ],
+  "agree": [
+   "We are agreed on the main points.",
+   "They are in agreement with us.",
+   "I agree with you.",
+   "We are agreeable to the change.",
+   "Are you agreed?"
+  ],
+  "stative verbs": [
+   "She is understanding of other people's problems.",
+   "They are understanding when I am late.",
+   "It is knowing the rules that helps.",
+   "I am meaning to call her this week.",
+   "He is very knowing for his age.",
+   "It is understanding the problem that takes time."
+  ],
+  "having": [
+   "We are having two children over for dinner.",
+   "I am having three dogs groomed today.",
+   "They are having four cars repaired this week.",
+   "She is having many visitors this month.",
+   "We are having lunch."
+  ],
+  "since": [
+   "I am staying home since it is raining.",
+   "We are leaving early since traffic is bad.",
+   "She is feeling much better since yesterday.",
+   "He is taking the bus since his car broke down.",
+   "They are saving money since prices went up.",
+   "Since two days is not enough, we booked a week.",
+   "We met again since two weeks had passed.",
+   "It has been a week since two members left."
+  ],
+  "have + yesterday": [
+   "I have read the report published yesterday.",
+   "They have fixed the bug reported last week.",
+   "I have lost the letter that came yesterday.",
+   "We have paid the bill due last month.",
+   "She has kept the flowers picked yesterday.",
+   "I have seen yesterday's paper."
+  ],
+  "if / when + will": [
+   "If it will help, I can send you the file.",
+   "If she will agree, we can start today.",
+   "I will ask when he will be back.",
+   "I will find out when they will arrive.",
+   "We will announce when we will open.",
+   "When will he arrive?",
+   "He will tell us when it will be ready."
+  ],
+  "-ing after verbs": [
+   "He applied a finish to protect the wood.",
+   "What did they suggest to fix the problem?",
+   "Which tool do you recommend to edit photos?",
+   "There is nothing I dislike to that degree.",
+   "The steps we suggest to reduce costs are simple.",
+   "The race had a close finish to thrill the crowd."
+  ],
+  "look forward to": [
+   "We look forward to lunch with you.",
+   "I look forward to help from the team.",
+   "They look forward to work from new artists.",
+   "I look forward to contact from your office.",
+   "She looks forward to change."
+  ],
+  "use / suppose": [
+   "What is the use to us of a broken printer?",
+   "We use to-do lists every day.",
+   "I suppose to some people it looks odd.",
+   "The tool I use to cut wood is new.",
+   "They suppose to this day that he left.",
+   "There is a use to every part."
+  ],
+  "find attach / discuss about": [
+   "You will find attach points on the back.",
+   "What we discussed about pay is private.",
+   "The things they discussed about the trip surprised me.",
+   "We discussed about ten topics in an hour.",
+   "They discussed about half of the plan.",
+   "There is a lot to discuss about the budget.",
+   "Is there anything to discuss about it?"
+  ],
+  "enter into / reach to": [
+   "They entered into the building trade in 1990.",
+   "We entered into an agreement with the supplier.",
+   "She reached to the top shelf.",
+   "His farm reaches to the river.",
+   "The noise reached to the far end of the street.",
+   "They entered into the car market late."
+  ],
+  "explain, reply, say": [
+   "How do you explain them?",
+   "The theory explains it well.",
+   "She said them twice.",
+   "He explained her role in the project.",
+   "The poems are short, and she said them all from memory.",
+   "Nobody could explain him."
+  ],
+  "wait": [
+   "Wait your turn, please.",
+   "He is waiting his moment to speak.",
+   "We waited them out.",
+   "The wait you had was too long.",
+   "Wait, you two should talk first.",
+   "She waits tables at night."
+  ],
+  "good in, married with, interested, afraid, depends": [
+   "The play is good in French.",
+   "This book is good in Arabic too.",
+   "They are married with a daughter.",
+   "She is married with the full support of her family.",
+   "Are you interested at all?",
+   "He was interested on the whole.",
+   "They were interested about as much as we were.",
+   "He was afraid from the start.",
+   "She was afraid from childhood of dogs.",
+   "It depends from person to person."
+  ],
+  "days with in / at": [
+   "Let's look at Monday first.",
+   "We sang at Sunday service.",
+   "They play in Saturday league football.",
+   "There were delays in Tuesday traffic.",
+   "He works at Friday markets.",
+   "Prices fell in Monday trading.",
+   "Look at Friday."
+  ],
+  "in 5 May": [
+   "We played in May 2019.",
+   "In 10 March games we scored twice.",
+   "In 2020 May was very wet.",
+   "It was the best result in 5 April tests.",
+   "In 3 June meetings we agreed on everything."
+  ],
+  "make to": [
+   "The shoes are made to order.",
+   "He made them to order.",
+   "They made them to last.",
+   "I made it to the station.",
+   "He let it to a young family."
+  ],
+  "everyday": [
+   "These shoes are for everyday.",
+   "It is a word for the everyday.",
+   "Her style is casual and everyday.",
+   "The plates are quite everyday.",
+   "His clothes were very everyday."
+  ],
+  "compounds": [
+   "Key board members will attend.",
+   "How does work flow through the team?",
+   "Please pass word to him.",
+   "The screen shot up by a metre.",
+   "A smart phone call can save an hour."
+  ],
+  "less": [
+   "The less users know, the better.",
+   "There is less bias in the new test.",
+   "It has less status than before.",
+   "He spends less money on clothes.",
+   "She was more or less finished.",
+   "We need less analysis and more action.",
+   "It costs less than ten dollars."
+  ],
+  "uncountable": [
+   "The data evidences a link.",
+   "A knowledge of French is required.",
+   "She works for a software and services company.",
+   "They run an information and support centre.",
+   "The bank sent two remittance advices.",
+   "He bought an equipment case.",
+   "A feedback form is on the table."
+  ],
+  "comparison": [
+   "The soup was more cold than warm.",
+   "He is more good than evil.",
+   "The report is more long than useful.",
+   "We met more poor than rich people.",
+   "She was more sad than angry.",
+   "The room is more wide than tall."
+  ],
+  "then": [
+   "When it got colder then we went inside.",
+   "Once you know more then we can talk.",
+   "He felt better then.",
+   "Prices were lower then.",
+   "If the price is lower then buy it.",
+   "It was colder then than it is now.",
+   "First it got worse then it got better."
+  ],
+  "your": [
+   "Your going rate is fair.",
+   "Your going away party was fun.",
+   "Your right hand is stronger.",
+   "Your late father was a kind man.",
+   "Your wrong answer cost us the game.",
+   "Your not-so-secret plan worked.",
+   "Your welcome to the team was kind.",
+   "Look to your left and your right.",
+   "Your sure touch made the difference."
+  ],
+  "its": [
+   "The team had its best season.",
+   "Its very existence is in doubt.",
+   "The company paid its fine.",
+   "The firm reviewed its going concern status.",
+   "Its fine details are lovely.",
+   "The dog hurt its better leg.",
+   "The band had its time to shine.",
+   "Its not-for-profit status matters.",
+   "It is one of its necessary parts.",
+   "It has its good days."
+  ],
+  "me and": [
+   "Me and my big mouth!",
+   "Between me and my brother there is no secret.",
+   "She drove me and my sister home.",
+   "It was for me and the team.",
+   "He asked me and Sara to help."
+  ],
+  "missing be": [
+   "You going to the shop?",
+   "They being our guests, we paid.",
+   "It being Sunday, the shop was shut.",
+   "I sing in a choir.",
+   "They bring lunch from home.",
+   "They ring every day."
+  ],
+  "although, because": [
+   "Although it is anything but easy, we enjoy it.",
+   "Because of the rain, so many people stayed home.",
+   "Because it was late, so little was done.",
+   "Though he is young, he is wise.",
+   "Because he asked, so politely, we said yes."
+  ],
+  "spacing and marks": [
+   "The columns are id,name,email in that order.",
+   "Call System.Text to read the file.",
+   "He works with Node.js and React.",
+   "Press the ? key for help.",
+   "Type a , between the values.",
+   "Run git add . in the folder.",
+   "We met at 10.30 near the station."
+  ],
+  "first capital": [
+   "van Gogh was a painter.",
+   "de Gaulle led the country.",
+   "iPhone sales rose again.",
+   "git push failed again on the server.",
+   "von Neumann wrote the paper."
+  ]
+ },
+ "nonAmerican": [
+  "The committee have not yet decided.",
+  "The government are considering the plan.",
+  "The data were collected last year.",
+  "She is back from hospital.",
+  "My family are coming for dinner.",
+  "The team were delighted with the result.",
+  "He is in hospital.",
+  "England are batting first.",
+  "Arsenal have won the match.",
+  "The staff are on holiday.",
+  "The police are looking for him.",
+  "The band have released a new album.",
+  "She is at university now.",
+  "The company have changed their policy.",
+  "We will meet at the weekend.",
+  "He has got a new car.",
+  "The public are asked to stay away.",
+  "The jury have reached a verdict."
+ ]
+}

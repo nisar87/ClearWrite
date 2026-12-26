@@ -89,11 +89,10 @@ export function applyLearning(text, findings = [], patterns = []) {
   });
   const covered = adjusted.filter((finding) => Number.isSafeInteger(finding.start)).map((finding) => [finding.start, finding.end]);
   const added = [];
-  const lowered = text.toLocaleLowerCase();
   for (const pattern of patterns.filter(isTrusted)) {
-    const regex = new RegExp(`(?<![\\p{L}\\p{N}'’])${escape(pattern.from)}(?![\\p{L}\\p{N}'’])`, 'gu');
+    const regex = new RegExp(`(?<![\\p{L}\\p{N}'’])${escape(pattern.from)}(?![\\p{L}\\p{N}'’])`, 'giu');
     let match;
-    while ((match = regex.exec(lowered))) {
+    while ((match = regex.exec(text))) {
       const start = points(text.slice(0, match.index)).length;
       const end = start + points(match[0]).length;
       if (covered.some(([from, to]) => start < to && end > from)) continue;
@@ -109,6 +108,7 @@ export function applyLearning(text, findings = [], patterns = []) {
         choice: 0,
         ignored: false,
         appliedLocally: true,
+        confidence: 'high',
         kind: 'Learned',
         source: 'learned',
         start,

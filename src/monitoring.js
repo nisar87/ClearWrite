@@ -6,7 +6,7 @@ export function normalizeProcessNames(values, maximum = 40) {
     if (typeof value !== 'string') throw new Error('App names must be text.');
     return value.trim().toLowerCase().replace(/\.exe$/i, '');
   }).filter(Boolean);
-  if (names.some((name) => !/^[a-z0-9._-]{1,80}$/.test(name))) throw new Error('Use Windows process names containing letters, numbers, dots, underscores, or hyphens.');
+  if (names.some((name) => !/^[a-z0-9._+ -]{1,80}$/.test(name))) throw new Error('Use Windows process names containing letters, numbers, spaces, dots, plus signs, underscores, or hyphens.');
   const unique = [...new Set(names)];
   if (unique.length > maximum) throw new Error(`Choose up to ${maximum} apps.`);
   return unique;
@@ -40,4 +40,24 @@ export const REMOTE_SESSION_PROCESSES = Object.freeze(['mstsc', 'msrdc', 'vmconn
 export function isRemoteSessionApp(processName) {
   const name = typeof processName === 'string' ? processName.toLowerCase().replace(/\.exe$/i, '') : '';
   return REMOTE_SESSION_PROCESSES.includes(name);
+}
+
+const APP_LABELS = Object.freeze({
+  chrome: 'Google Chrome', msedge: 'Microsoft Edge', firefox: 'Firefox', brave: 'Brave', opera: 'Opera', outlook: 'Outlook', olk: 'Outlook (new)',
+  winword: 'Word', excel: 'Excel', powerpnt: 'PowerPoint', onenote: 'OneNote', 'ms-teams': 'Microsoft Teams', teams: 'Microsoft Teams', slack: 'Slack',
+  'whatsapp.root': 'WhatsApp', whatsapp: 'WhatsApp', notepad: 'Notepad', 'notepad++': 'Notepad++', code: 'VS Code', claude: 'Claude', chatgpt: 'ChatGPT',
+  searchhost: 'Windows Search', explorer: 'File Explorer', telegram: 'Telegram', discord: 'Discord', thunderbird: 'Thunderbird',
+});
+
+// A readable name for a Windows process name.
+export function appLabel(processName) {
+  const name = String(processName || '').toLowerCase();
+  return APP_LABELS[name] || (name ? name[0].toUpperCase() + name.slice(1) : '');
+}
+
+// The app list in Settings: every known app once, with whether ClearWrite checks it.
+export function seenAppList(names, { restrictToAllowedApps = false, allowedApps = [], excludedApps = [] } = {}) {
+  return [...new Set(names)].filter((name) => !DEFAULT_EXCLUDED_PROCESSES.includes(name))
+    .map((name) => ({ name, label: appLabel(name), enabled: isProcessAllowed(name, restrictToAllowedApps, allowedApps, excludedApps) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }

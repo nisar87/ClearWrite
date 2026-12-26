@@ -62,7 +62,7 @@ function startHelper() {
   return state;
 }
 
-async function request(action, target = 0, fields = []) {
+async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOUT_MS) {
   helper ??= startHelper();
   const state = helper;
   await state.ready;
@@ -73,7 +73,7 @@ async function request(action, target = 0, fields = []) {
       reject(new Error('Windows did not complete the action in time. Nothing else was changed.'));
       // A stuck helper is replaced on the next request.
       state.child.kill();
-    }, REQUEST_TIMEOUT_MS);
+    }, timeout);
     state.pending.set(id, { resolve, reject, timer });
     state.child.stdin.write(`${id} ${action} ${Number(target) || 0} ${fields.map(b64).join(' ')}\n`);
   });
@@ -133,7 +133,7 @@ export async function replaceSpansInWindow({ target, runtimeId, spans }) {
   }
   // Last to first, so applying one change never moves the text of the next.
   const payload = [...spans].reverse().map((span) => [span.before, span.original, span.after, span.replacement].join('\u0001')).join('\u0002');
-  const result = await request('replace-spans', target, [runtimeId, payload]);
+  const result = await request('replace-spans', target, [runtimeId, payload], REQUEST_TIMEOUT_MS + spans.length * 2_000);
   return { applied: result.applied, total: result.total, problem: unb64(result.problem) };
 }
 

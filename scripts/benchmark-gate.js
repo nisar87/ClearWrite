@@ -15,8 +15,11 @@ const measured = {
   holdoutExact: s.holdout.grammarExact,
   holdoutDetected: ratio(s.holdout.grammarTargetsDetected),
   holdoutWrongChanges: s.holdout.grammarWrongChanges,
-  cleanChanged: s.test.changedClean + s.prose.changedClean,
-  cleanFindings: s.test.cleanFindings + s.prose.cleanFindings,
+  writingDevExact: s.writing.dev.exact,
+  writingHeldoutExact: s.writing.heldout.exact,
+  correctChangedAtHigh: s.correct.changedAtHigh + s.writing.dev.wrongFixAll + s.writing.heldout.wrongFixAll,
+  cleanChanged: s.writing.dev.cleanChanged + s.writing.heldout.cleanChanged + s.test.changedClean + s.prose.changedClean,
+  cleanFindings: s.writing.dev.cleanFindings + s.writing.heldout.cleanFindings + s.test.cleanFindings + s.prose.cleanFindings,
   shortTextP95Ms: report.performanceSamples['10'].p95Ms,
 };
 const failures = [];

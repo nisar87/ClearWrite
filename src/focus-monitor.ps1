@@ -2,75 +2,13 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $null = Add-Type -AssemblyName UIAutomationClient
 $null = Add-Type -AssemblyName UIAutomationTypes
-$native = @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class ClearWriteFocusNative {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  public static long ForegroundHandle() { return GetForegroundWindow().ToInt64(); }
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-  public static uint ForegroundProcessId() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return id; }
-  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-  // Per-monitor DPI awareness v2: UI Automation rectangles are then physical pixels on every
-  // monitor, which ClearWrite converts to Electron DIPs with screen.screenToDipRect.
-  [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
-  [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr value);
-  public static bool UsePhysicalPixels() {
-    try {
-      SetProcessDpiAwarenessContext(new IntPtr(-4));
-      return GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) == 2;
-    } catch (EntryPointNotFoundException) { return false; }
-  }
-}
-"@
-$null = Add-Type -TypeDefinition $native
+. (Join-Path $PSScriptRoot 'native-types.ps1')
+Import-ClearWriteTypes 'focus-native' @('focus-native.cs') @()
 $physicalPixels = [ClearWriteFocusNative]::UsePhysicalPixels()
 
-# Native z-order probe for the ClearWrite panel window (diagnostics + topmost repair input).
-# Separate class: if it ever fails to compile, field monitoring above is unaffected.
-# Reports only window-state flags, never window titles or text.
-$panelNative = @"
-using System;
-using System.Runtime.InteropServices;
-public static class ClearWritePanelNative {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
-  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
-  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr hWnd, int index);
-  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint command);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-  static bool Topmost(IntPtr hWnd) { return (GetWindowLong(hWnd, -20) & 0x8) != 0; }
-  // "gone", or four flags: visible, topmost, foregroundTopmost, coveredByForeground.
-  public static string State(long handle) {
-    IntPtr panel = new IntPtr(handle);
-    if (handle == 0 || !IsWindow(panel)) return "gone";
-    bool visible = IsWindowVisible(panel) && !IsIconic(panel);
-    IntPtr foreground = GetForegroundWindow();
-    bool covered = false;
-    if (visible && foreground != IntPtr.Zero && foreground != panel) {
-      int guard = 0;
-      for (IntPtr above = GetWindow(panel, 3); above != IntPtr.Zero && guard < 5000; above = GetWindow(above, 3)) {
-        guard++;
-        if (above != foreground) continue;
-        RECT a; RECT b;
-        if (GetWindowRect(panel, out a) && GetWindowRect(foreground, out b)) {
-          covered = a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
-        }
-        break;
-      }
-    }
-    bool foregroundTopmost = foreground != IntPtr.Zero && Topmost(foreground);
-    return (visible ? "1" : "0") + (Topmost(panel) ? "1" : "0") + (foregroundTopmost ? "1" : "0") + (covered ? "1" : "0");
-  }
-}
-"@
 $panelHandle = [long]0
 try { $panelHandle = [long]$env:CLEARWRITE_PANEL_HWND } catch { $panelHandle = [long]0 }
-$panelProbe = $false
-try { $null = Add-Type -TypeDefinition $panelNative -ErrorAction Stop; $panelProbe = ($panelHandle -ne 0) } catch { $panelProbe = $false }
+$panelProbe = $panelHandle -ne 0
 $lastPanelState = ''
 $lastPayloadKey = ''
 $lastPayloadText = $null
@@ -84,7 +22,6 @@ $readerReferences = @(
   ([Accessibility.IAccessible].Assembly.Location)
 )
 $nativeInterop = Join-Path (Split-Path $PSScriptRoot -Parent) 'assets/windows/Interop.UIAutomationClient.dll'
-Add-Type -Path (Join-Path $PSScriptRoot 'editor-reader.cs') -ReferencedAssemblies $readerReferences -ErrorAction Stop
 $nativeProcess = $null
 if (Test-Path -LiteralPath $nativeInterop) {
   try {
@@ -108,6 +45,8 @@ if (Test-Path -LiteralPath $nativeInterop) {
     $nativeProcess = New-Object Diagnostics.Process
     $nativeProcess.StartInfo = $start
     $null = $nativeProcess.Start()
+    # Both processes get ready at the same time.
+    Import-ClearWriteTypes 'editor-reader' @('editor-reader.cs') $readerReferences
     $ready = $nativeProcess.StandardOutput.ReadLine()
     if ($env:CLEARWRITE_READER_VALIDATE -eq '1') {
       if ($ready -ne 'ok') { throw 'Native reader validation failed.' }
@@ -135,6 +74,7 @@ if (Test-Path -LiteralPath $nativeInterop) {
     [Console]::Error.WriteLine('Native accessibility fallback could not be loaded.')
   }
 }
+if (-not ('ClearWriteEditorReader' -as [type])) { Import-ClearWriteTypes 'editor-reader' @('editor-reader.cs') $readerReferences }
 if ($env:CLEARWRITE_READER_VALIDATE -eq '1') { 'ok'; exit }
 if ($env:CLEARWRITE_READER_IPC_VALIDATE -eq '1') {
   if ($null -eq [ClearWriteEditorReader]::NativeFallback) { throw 'Native IPC callback unavailable.' }
@@ -187,7 +127,7 @@ while ($true) {
     $payload = [ClearWriteEditorReader]::Read([ClearWriteFocusNative]::ForegroundHandle(), [int]$env:CLEARWRITE_PID, [string[]]$excludedProcesses, [string[]]$allowedProcesses, $restrictToAllowed)
     if ($payload.reason -eq 'self') { $payload.reason = 'appDetected' }
     $payload.coords = $(if ($physicalPixels) { 'physical' } else { 'logical' })
-    $payloadKey = "$($payload.active)|$($payload.key)|$($payload.reason)|$($payload.processName)"
+    $payloadKey = "$($payload.active)|$($payload.key)|$($payload.reason)|$($payload.processName)|$($payload.x),$($payload.y),$($payload.width),$($payload.height)"
     if ($payloadKey -cne $lastPayloadKey -or $payload.text -cne $lastPayloadText) {
       Send-Payload $payload
       $lastPayloadKey = $payloadKey

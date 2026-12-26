@@ -36,6 +36,12 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Reuse downloaded grammar models
+        uses: actions/cache@v4
+        with:
+          path: assets/models/*/
+          key: grammar-models-${{ hashFiles('assets/models/grammar-model.json', 'scripts/quantize-onnx-model.js') }}
+
       - name: Fetch the on-device grammar model (pinned, checksum-verified)
         run: npm run model:fetch
 
@@ -45,13 +51,21 @@ jobs:
           if (-not (Test-Path node_modules/electron/dist/electron.exe)) { node node_modules/electron/install.js }
           if (-not (Test-Path node_modules/electron/dist/electron.exe)) { throw 'Electron binary missing.' }
 
-      - name: Checks and tests
-        run: |
-          npm run check
-          npm test
-          npm run test:input
-          node scripts/benchmark-offline.js release
-          node scripts/benchmark-gate.js release
+      # One command per step: in a multi-line PowerShell step only the last exit code counts.
+      - name: Check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Input tests
+        run: npm run test:input
+
+      - name: Accuracy benchmark
+        run: node scripts/benchmark-offline.js release
+
+      - name: Accuracy gate
+        run: node scripts/benchmark-gate.js release
 
       - name: Choose the release version
         id: version

@@ -14,6 +14,15 @@ function showNotice(message, settings = false) {
   if (target) target.textContent = message || '';
 }
 
+// The window state is republished while the user types here: write a field only when the saved
+// value changed, so an unsaved edit is never lost.
+function syncInput(id, value) {
+  const input = $(id);
+  if (input.dataset.saved === value) return;
+  input.dataset.saved = value;
+  input.value = value;
+}
+
 function formatShortcut(value) {
   return value.replaceAll('CommandOrControl', 'Ctrl').replaceAll('Control', 'Ctrl').replaceAll('Shift', 'Shift').replaceAll('+', ' + ');
 }
@@ -63,7 +72,7 @@ function render(state) {
     : `${isGemini ? 'Gemini' : 'ChatGPT'} is not connected`;
   $('live-model-label').textContent = state.selectedModel ? state.models.find((model) => model.slug === state.selectedModel)?.displayName || '' : '';
   $('shortcut-chip').textContent = formatShortcut(state.shortcut);
-  $('shortcut-input').value = state.shortcut;
+  syncInput('shortcut-input', state.shortcut);
   const timedPause = Boolean(state.monitorEnabled && state.monitorPausedUntil > Date.now());
   const monitoring = Boolean(state.monitorEnabled && !timedPause);
   $('monitor-heading').textContent = monitoring ? 'On' : timedPause ? `Paused until ${new Date(state.monitorPausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Paused';
@@ -76,9 +85,10 @@ function render(state) {
   $('pause-monitor-hour').disabled = !state.monitorEnabled;
   $('pause-monitor-tomorrow').disabled = !state.monitorEnabled;
   $('startup-toggle').checked = Boolean(state.startupEnabled);
-  $('excluded-apps-input').value = (state.excludedApps || []).join(', ');
-  $('allowed-apps-input').value = (state.allowedApps || []).join(', ');
+  syncInput('excluded-apps-input', (state.excludedApps || []).join(', '));
+  syncInput('allowed-apps-input', (state.allowedApps || []).join(', '));
   $('restrict-apps-toggle').checked = Boolean(state.restrictToAllowedApps);
+  renderApps(state.seenApps);
   const focusedApp = state.lastFocusedApp || '';
   const builtInExclusions = ['clearwrite', 'cmd', 'powershell', 'pwsh', 'windowsterminal', 'wt', 'regedit'];
   const appExcluded = builtInExclusions.includes(focusedApp) || (state.excludedApps || []).includes(focusedApp);
@@ -164,10 +174,15 @@ function renderProofreading(state, { isGemini, connected }) {
   const providerLabel = isGemini ? 'Google Gemini' : 'ChatGPT';
   $('mode-offline').checked = offline;
   $('mode-ai').checked = !offline;
-  $('mode-ai-detail').textContent = `After you pause, text is sent to ${providerLabel} for context-aware fixes. Rephrase, tone and reply become available. If a request fails, the on-device result is shown.`;
+  $('mode-detail').textContent = offline
+    ? 'Spelling and grammar are checked on this device and nothing is sent. No account or internet needed. English only.'
+    : `After you pause, text is sent to ${providerLabel} for context-aware fixes. Rephrase, tone and reply become available. If a request fails, the on-device result is shown.`;
+  $('scope-hint').classList.toggle('hidden', offline || !connected || (state.aiReviewScope || 'unsure') !== 'unsure');
+  $('scope-hint-text').textContent = `To catch more, have AI check everything. Every paragraph you write is then sent to ${providerLabel}.`;
   $('mode-note').textContent = state.modeNotice
     || (!offline && !connected ? `${providerLabel} is not set up yet, so text is checked on this device for now. Set it up in Settings › AI.` : '');
   $('scope-wrap').classList.toggle('hidden', offline);
+  $('live-provider-line').classList.toggle('hidden', offline || !connected);
   if (offline) {
     $('status-dot').classList.add('on');
     $('status-label').textContent = 'On this PC only';
@@ -177,10 +192,10 @@ function renderProofreading(state, { isGemini, connected }) {
     $('live-provider-label').textContent = 'Checked on this device; no text is sent anywhere';
     $('live-model-label').textContent = '';
   } else {
-    $('live-provider-label').textContent = connected ? `AI-assisted: eligible text is sent to ${providerLabel} after a pause` : `AI-assisted: ${providerLabel} is not set up, so text is checked on this device`;
+    $('live-provider-label').textContent = connected ? `${providerLabel} is connected` : `AI-assisted: ${providerLabel} is not set up, so text is checked on this device`;
   }
   if (state.session?.status === 'unavailable') {
-    $('settings-connection').textContent = 'Not installed. ChatGPT sign-in needs the optional DevKit (see README); Offline only and Gemini work without it.';
+    $('settings-connection').textContent = 'Not installed. ChatGPT sign-in needs the optional DevKit (see README); On this PC only and Gemini work without it.';
     $('connect-button').disabled = true;
     $('connect-button').textContent = 'ChatGPT sign-in not installed';
   }
@@ -221,6 +236,50 @@ function renderProofreading(state, { isGemini, connected }) {
   $('dictionary-location').textContent = `${(state.dictionaryWords || []).length.toLocaleString()} word${(state.dictionaryWords || []).length === 1 ? '' : 's'}. Stored only on this device${state.dictionaryLocation ? ` (${state.dictionaryLocation})` : ''}; never uploaded or written to logs.`;
 }
 
+let appsKey = '';
+function renderApps(seenApps) {
+  const apps = Array.isArray(seenApps) ? seenApps : [];
+  const key = JSON.stringify(apps);
+  if (key === appsKey) return;
+  appsKey = key;
+  $('app-list-empty').classList.toggle('hidden', apps.length > 0);
+  // Rows are reused by app name so that the switch being used keeps the keyboard focus.
+  const list = $('app-list');
+  const existing = new Map([...list.children].map((row) => [row.dataset.app, row]));
+  apps.forEach((app, position) => {
+    let row = existing.get(app.name);
+    existing.delete(app.name);
+    if (!row) {
+      row = document.createElement('li');
+      row.dataset.app = app.name;
+      const label = document.createElement('label');
+      const text = document.createElement('span');
+      text.append(document.createElement('b'), document.createElement('small'));
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'switch';
+      toggle.addEventListener('change', async () => {
+        const enabled = toggle.checked;
+        toggle.disabled = true;
+        try {
+          await requireApi('setAppEnabled')(app.name, enabled);
+          showNotice(`ClearWrite ${enabled ? 'checks' : 'no longer reads'} text in ${row.querySelector('b').textContent}.`, true);
+        } catch (error) {
+          toggle.checked = !enabled;
+          showNotice(error.message, true);
+        } finally { toggle.disabled = false; }
+      });
+      label.append(text, toggle);
+      row.append(label);
+    }
+    row.querySelector('b').textContent = app.label || app.name;
+    row.querySelector('small').textContent = app.name;
+    row.querySelector('input').checked = app.enabled !== false;
+    if (list.children[position] !== row) list.insertBefore(row, list.children[position] || null);
+  });
+  for (const row of existing.values()) row.remove();
+}
+
 function renderLearning(state) {
   const patterns = (state.learnedPatterns || []).filter((pattern) => pattern.trusted || pattern.suppressed || pattern.accepts + pattern.rejects > 0);
   const list = $('learning-list');
@@ -255,7 +314,7 @@ document.querySelectorAll('input[name="proofreading-mode"]').forEach((input) => 
   if (!input.checked) return;
   try {
     await requireApi('setProofreadingMode')(input.value);
-    showNotice(input.value === 'ai' ? 'AI-assisted mode is on. Eligible text is sent to your selected provider after a pause.' : 'Offline only: text is checked on this device and nothing is sent anywhere.');
+    showNotice(input.value === 'ai' ? 'AI-assisted mode is on. Eligible text is sent to your selected provider after a pause.' : 'On this PC only: text is checked on this device and nothing is sent anywhere.');
   } catch (error) {
     showNotice(error.message);
     if (current) render(current);
@@ -267,7 +326,7 @@ $('underlines-toggle').addEventListener('change', async () => {
 });
 document.querySelectorAll('input[name="suggestion-style"]').forEach((input) => input.addEventListener('change', async () => {
   if (!input.checked) return;
-  try { await requireApi('setSuggestionStyle')(input.value); showNotice(input.value === 'inline' ? 'Suggestions appear in your text; click the widget for the full panel.' : 'The panel opens next to the field while you write.', true); }
+  try { await requireApi('setSuggestionStyle')(input.value); showNotice(input.value === 'inline' ? 'Suggestions appear in your text; the widget lists all of them.' : 'The panel opens next to the field while you write.', true); }
   catch (error) { showNotice(error.message, true); }
 }));
 document.querySelectorAll('input[name="ai-scope"]').forEach((input) => input.addEventListener('change', async () => {
@@ -277,6 +336,12 @@ document.querySelectorAll('input[name="ai-scope"]').forEach((input) => input.add
     showNotice(input.value === 'unsure' ? 'Only text the device could not settle is sent to the AI.' : 'Every changed paragraph is sent to the AI for review.', true);
   } catch (error) { showNotice(error.message, true); }
 }));
+$('scope-hint-button').addEventListener('click', async () => {
+  $('scope-hint-button').disabled = true;
+  try { await requireApi('setAiScope')('all'); showNotice('Every paragraph you write is now sent to your AI provider for review.'); }
+  catch (error) { showNotice(error.message); }
+  finally { $('scope-hint-button').disabled = false; }
+});
 $('dialect-select').addEventListener('change', async () => {
   try { await requireApi('setDialect')($('dialect-select').value); showNotice('English dialect saved.', true); }
   catch (error) { showNotice(error.message, true); }
@@ -625,8 +690,10 @@ function renderStats(stats) {
   $('tile-fixed-detail').textContent = today.found ? `${today.found.toLocaleString()} mistake${today.found === 1 ? '' : 's'} found` : 'No mistakes found yet';
   $('tile-words').textContent = today.words.toLocaleString();
   $('tile-words-detail').textContent = month.words ? `${month.words.toLocaleString()} in the last 30 days` : 'In every app you write in';
-  $('tile-accept').textContent = month.acceptRate === null ? '–' : `${month.acceptRate}%`;
-  $('tile-accept-detail').textContent = month.acceptRate === null ? 'Last 30 days' : `${month.fixed.toLocaleString()} fixed, ${month.dismissed.toLocaleString()} dismissed · 30 days`;
+  // Every mistake found counts, including the ones left alone, not only those acted on.
+  $('tile-accept').textContent = month.found || month.fixed ? `${month.fixed.toLocaleString()} of ${Math.max(month.found, month.fixed).toLocaleString()}` : '–';
+  const left = Math.max(0, month.found - month.fixed - month.dismissed);
+  $('tile-accept-detail').textContent = month.found || month.fixed ? `${month.dismissed.toLocaleString()} dismissed, ${left.toLocaleString()} left as they were` : 'Of the mistakes found';
   $('chart-summary').textContent = month.found || month.fixed
     ? `${month.found.toLocaleString()} found and ${month.fixed.toLocaleString()} fixed in ${month.words.toLocaleString()} words.`
     : 'Mistakes found and fixed each day. Start writing and this fills in.';

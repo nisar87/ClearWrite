@@ -62,6 +62,8 @@ $form.Width = 520; $form.Height = 180; $form.TopMost = $true
 $form.StartPosition = 'CenterScreen'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Encode([string]$value) { [Convert]::ToBase64String($utf8.GetBytes([string]$value)) }
+# Clipboard managers hold the clipboard for a moment after every change, so retry for up to 5 s.
+function Set-TestClipboard($data) { [System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 50, 100) }
 function Decode([string]$value) { $utf8.GetString([Convert]::FromBase64String($value)) }
 $form.Add_Shown({
   [FixtureWin]::CreateEdit($form.Handle, 'Please send teh report today.')
@@ -93,10 +95,10 @@ $form.Add_Shown({
         'setrich' { [FixtureWin]::SetRich((Decode $parts[1])) }
         'richtext' { $reply = (@{ text = (Encode ([FixtureWin]::GetRich())) } | ConvertTo-Json -Compress) }
         'settext' { [FixtureWin]::SetText((Decode $parts[1])) }
-        'setclip' { [System.Windows.Forms.Clipboard]::SetText((Decode $parts[1])) }
+        'setclip' { Set-TestClipboard (New-Object System.Windows.Forms.DataObject([System.Windows.Forms.DataFormats]::UnicodeText, (Decode $parts[1]))) }
         'text' { $reply = (@{ text = (Encode ([FixtureWin]::GetText())) } | ConvertTo-Json -Compress) }
         'clip' { $reply = (@{ clip = (Encode ([System.Windows.Forms.Clipboard]::GetText())) } | ConvertTo-Json -Compress) }
-        'setfiles' { $list = New-Object System.Collections.Specialized.StringCollection; [void]$list.Add((Decode $parts[1])); [System.Windows.Forms.Clipboard]::SetFileDropList($list) }
+        'setfiles' { $list = New-Object System.Collections.Specialized.StringCollection; [void]$list.Add((Decode $parts[1])); $data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($list); Set-TestClipboard $data }
         'files' { $reply = (@{ files = (Encode ((@([System.Windows.Forms.Clipboard]::GetFileDropList()) -join '|'))) } | ConvertTo-Json -Compress) }
         'formats' { $reply = (@{ formats = (Encode (([System.Windows.Forms.Clipboard]::GetDataObject().GetFormats()) -join '|')) } | ConvertTo-Json -Compress) }
         'rect' { $b = $form.Bounds; $reply = (@{ x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height } | ConvertTo-Json -Compress) }

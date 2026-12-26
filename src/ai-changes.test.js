@@ -83,3 +83,10 @@ test('each AI change carries a plain reason', async () => {
   const review = reviewAiCorrection('Please send teh report by friday', 'Please send the report by Friday.');
   assert.deepEqual(review.findings.map((finding) => finding.message), ['Spelling.', 'Capitalisation and punctuation.']);
 });
+
+test('plain AI corrections are safe for Fix all, risky ones ask first', async () => {
+  const { reviewAiCorrection } = await import('./ai-changes.js');
+  assert.deepEqual(reviewAiCorrection('I recieve teh mail', 'I receive the mail').findings.map((finding) => finding.confidence), ['high', 'high']);
+  const risky = reviewAiCorrection('We need 15 chairs today', 'We need 50 chairs today').findings;
+  assert.ok(risky.every((finding) => finding.confidence === 'review'));
+});

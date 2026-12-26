@@ -1,5 +1,6 @@
 import { hasProofreadableProse, isReadyForLiveProofread } from './live-proofread.js';
-import { hasEdits } from './finding-edits.js';
+import { diffSpan, hasEdits } from './finding-edits.js';
+import { carryFindings } from './review-flow.js';
 
 // Rich editors (TextPattern documents) cannot be replaced as a whole, but individual chosen
 // fixes can be applied in place (see spansForEdits and the helper's replace-spans action).
@@ -20,11 +21,12 @@ export function supportsSpanApply(snapshot) {
 // is the 'away' event: it does NOT change the revision or discard the suggestion, so a
 // short focus gap or a quick alt-tab cannot erase or restart work.
 
-// Review timing. 650 ms after the last detected edit is long enough to skip mid-word
-// keystrokes at normal typing speed (~150-250 ms between keys) yet still feels immediate
-// when the writer pauses. The focus helper polls every 150 ms, so worst-case latency from
-// pause to request is ~800 ms.
-export const REVIEW_DEBOUNCE_MS = 650;
+// Review timing. The on-device check is cheap and newer text replaces an older check, so it
+// starts after a short pause (longer than the ~150-250 ms between keys). The word still being
+// typed is not judged until SETTLED_MS later, and the AI is asked only after a further pause.
+export const REVIEW_DEBOUNCE_MS = 300;
+export const AI_EXTRA_PAUSE_MS = 500;
+export const SETTLED_MS = 1500;
 // AI requests that have not completed after this long are cancelled and the on-device
 // result is shown instead, so the panel can never stay in "checking" indefinitely.
 export const AI_REVIEW_TIMEOUT_MS = 25_000;
@@ -34,6 +36,7 @@ export const AI_REVIEW_TIMEOUT_MS = 25_000;
 export const LIVE_ACTIONS = Object.freeze(['correct', 'clearer', 'professional', 'friendly']);
 export const MANUAL_ACTIONS = Object.freeze(['correct', 'clearer', 'professional', 'friendly', 'continue', 'reply']);
 
+const FILLED_CHARACTERS = 40;
 export const MONITOR_PHASES = Object.freeze(['idle', 'focused', 'editing', 'reviewing', 'suggestion', 'applied', 'failed', 'away']);
 
 export function createMonitorSession(revision = 0) {
@@ -45,6 +48,8 @@ export function createMonitorSession(revision = 0) {
     snapshot: null,
     revision,
     suggestion: null,
+    // Fixes from the previous text that are still exactly right for the current one.
+    carried: [],
     error: '',
     applied: null,
     awayReason: '',
@@ -69,19 +74,28 @@ export function transitionMonitorSession(session, event) {
           key: snapshot.key,
           processName: snapshot.processName || '',
           text: snapshot.text,
+          // What was there before the writer did anything: never sent to the AI unless changed.
+          openedText: snapshot.text,
           snapshot,
         };
       }
       if (session.text !== snapshot.text) {
+        // Apps often fill a field just after it opens (a draft, a quoted message). A large block
+        // appearing in an untouched field is such text, not writing.
+        const filled = session.text === session.openedText && diffSpan(session.text, snapshot.text).text.length >= FILLED_CHARACTERS;
         return {
           ...session,
+          openedText: filled ? snapshot.text : session.openedText,
           phase: 'editing',
           phaseBeforeAway: '',
           awayReason: '',
           text: snapshot.text,
           snapshot,
           revision: session.revision + 1,
+          // Fixes in the unchanged part of the text stay visible until the next result.
+          carried: carryFindings(session.text, session.suggestion ? session.suggestion.findings : session.carried, snapshot.text),
           suggestion: null,
+          applied: null,
           error: '',
         };
       }
@@ -114,11 +128,12 @@ export function transitionMonitorSession(session, event) {
         applied: { before: session.text, after: event.text },
         text: event.text,
         suggestion: null,
+        carried: [],
         revision: session.revision + 1,
       });
     case 'undone':
       if (event.revision !== session.revision || !session.applied) return session;
-      return withPhase(session, 'focused', { text: session.applied.before, applied: null, revision: session.revision + 1 });
+      return withPhase(session, 'focused', { text: session.applied.before, applied: null, suggestion: null, carried: [], revision: session.revision + 1 });
     case 'clear':
       return createMonitorSession(session.revision + 1);
     default:
@@ -250,6 +265,8 @@ export function monitorView(session, { connected = false, provider = 'chatgpt', 
         status: skipped ? 'quiet' : !unchanged || unresolved ? 'suggestion' : 'clean',
         statusLine: awayLine || (skipped ? 'Offline check skipped' : unresolved ? 'Possible mistakes need your review' : unchanged ? 'No corrections found' : 'Suggestion ready to review'),
         canCopy: !unchanged,
+        // Other fixes may remain after one was applied; that one can still be undone.
+        canUndo: Boolean(session.applied) && session.applied.after === text && base.replaceSupported,
         canApply: !unchanged && (base.replaceSupported || (supportsSpanApply(session.snapshot) && hasEdits(suggestion.findings))),
         applyMode: base.replaceSupported ? 'field' : 'spans',
       };

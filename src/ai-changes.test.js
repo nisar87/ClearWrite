@@ -71,6 +71,10 @@ test('identical text yields no changes; rewrites get a meaning warning', () => {
   assert.deepEqual(aiFindings('Same text.', 'Same text.'), []);
   assert.equal(rewriteWarning('Ship 3 boxes, not 4.', 'Please ship three boxes rather than four.'), 'Check the result: it changes a number and a negation (not, no, never…).');
   assert.equal(rewriteWarning('Thanks for the update.', 'Thank you for the update.'), '');
+  assert.equal(rewriteWarning('I cannot come, move our 10 am call.', 'I am unable to come. Please move our 10:00 AM call.'), '');
+  assert.match(rewriteWarning('Move our 10 am call.', 'Please move our 11:00 AM call.'), /a number/);
+  assert.match(rewriteWarning('Move our 10 am call.', 'Please move our 10:30 AM call.'), /a number/);
+  assert.match(rewriteWarning('I can come.', 'I am unable to come.'), /a negation/);
 });
 
 test('each AI change carries a plain reason', async () => {

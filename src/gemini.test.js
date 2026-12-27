@@ -62,3 +62,11 @@ test('the slow thinking step is turned off only for models that allow it', async
   assert.deepEqual(bodies['gemini-2.5-flash'].generationConfig.thinkingConfig, { thinkingBudget: 0 });
   assert.equal('thinkingConfig' in bodies['gemini-2.5-pro'].generationConfig, false);
 });
+
+test('a key Google rejects is named as the problem, other bad requests are not', async () => {
+  const answer = (status, body) => async () => new Response(JSON.stringify(body), { status });
+  const invalid = { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } };
+  await assert.rejects(listGeminiModels('key', answer(400, invalid)), /rejected this Gemini API key/);
+  await assert.rejects(listGeminiModels('key', answer(403, {})), /rejected this Gemini API key/);
+  await assert.rejects(listGeminiModels('key', answer(400, { error: { message: 'Invalid argument' } })), /request failed \(400\)/);
+});

@@ -175,7 +175,10 @@ export function reviewAiCorrection(original, corrected) {
 }
 
 // For rewrites (clearer, tone), which are reviewed as a whole: what changed in meaning terms.
-export function rewriteWarning(original, rewritten) {
+// "10 am" and "10:00 AM" are the same number, and "cannot" and "unable to" the same negation.
+const plainWording = (text) => text.replace(/\b(\d{1,2}):00(?=\s*[ap]\.?m\b)/giu, '$1').replace(/\bunable\b/giu, 'not able');
+export function rewriteWarning(before, after) {
+  const [original, rewritten] = [before, after].map(plainWording);
   const risks = [];
   if (numbers(original).join('\u0000') !== numbers(rewritten).join('\u0000')) risks.push('number');
   if (negationCount(original) !== negationCount(rewritten)) risks.push('negation');

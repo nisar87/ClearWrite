@@ -1,7 +1,14 @@
 const API_ROOT = 'https://generativelanguage.googleapis.com/v1beta';
 
-function responseError(status) {
-  if (status === 401 || status === 403) return new Error('Google rejected this Gemini API key, or Gemini API access is not enabled for its project.');
+// Google answers a wrong key with 400, like any malformed request; only the body tells them apart.
+async function isRejectedKey(response) {
+  if (response.status === 401 || response.status === 403) return true;
+  if (response.status !== 400) return false;
+  try { return /API_KEY_INVALID|API key (?:not valid|expired)/i.test(await response.text()); } catch { return false; }
+}
+
+function responseError(status, rejectedKey) {
+  if (rejectedKey) return new Error('Google rejected this Gemini API key, or Gemini API access is not enabled for its project.');
   if (status === 404) return new Error('Google could not find that Gemini model. Refresh the model list and choose another.');
   if (status === 429) return new Error('Gemini rate limit reached. Wait a moment and try again.');
   if (status >= 500) return new Error('Gemini is temporarily unavailable. Try again shortly.');
@@ -19,7 +26,7 @@ async function request(url, apiKey, options = {}, fetchImpl = fetch) {
     if (options.signal?.aborted) throw error;
     throw new Error('Could not reach Gemini. Check your internet connection and try again.');
   }
-  if (!response.ok) throw responseError(response.status);
+  if (!response.ok) throw responseError(response.status, await isRejectedKey(response));
   return response;
 }
 

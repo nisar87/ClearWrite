@@ -13,6 +13,7 @@
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5.5 11.5l4 4 9-9"/><path d="M5.5 19.5h13" opacity=".55"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h4.5v-6h4v6h4.5V9"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
       <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l3 3"/></symbol>
@@ -54,12 +55,12 @@
       <div class="brand"><span class="brand-mark"><svg><use href="#i-logo"/></svg></span><div><strong>ClearWrite</strong><small>Write clearly, anywhere</small></div></div>
       <div class="rail-label">WORKSPACE</div>
       <nav aria-label="Main navigation">
-        <button class="nav-item active" data-page="live"><svg class="icon"><use href="#i-home"/></svg><span>Home</span></button>
-        <button class="nav-item" data-page="history"><svg class="icon"><use href="#i-clock"/></svg><span>History</span><span class="nav-count hidden" id="nav-history-count"></span></button>
-        <button class="nav-item" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg><span>Settings</span></button>
+        <button class="nav-item active" data-page="live" aria-label="Home" title="Home" aria-current="page"><svg class="icon"><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="nav-item" data-page="history" aria-label="History" title="History"><svg class="icon"><use href="#i-clock"/></svg><span>History</span><span class="nav-count hidden" id="nav-history-count"></span></button>
+        <button class="nav-item" data-page="settings" aria-label="Settings" title="Settings"><svg class="icon"><use href="#i-settings"/></svg><span>Settings</span></button>
       </nav>
       <div class="rail-bottom">
-        <div class="rail-card"><span class="connection-indicator" id="rail-status-dot"></span><div><strong id="rail-status-label">Offline only</strong><small id="rail-status-detail">Checked on this device</small></div></div>
+        <div class="rail-card"><span class="connection-indicator" id="rail-status-dot"></span><div><strong id="rail-status-label">On this PC only</strong><small id="rail-status-detail">Checked on this device</small></div></div>
         <div class="rail-foot"><span id="footer-provider">On-device checking</span><span class="footer-version"></span></div>
       </div>
     </aside>
@@ -80,14 +81,45 @@
 
       <!-- Home -->
       <section class="content" id="live-page">
-        <div class="status-line"><i id="status-dot"></i><strong id="status-label">Offline only</strong><span id="monitor-status" role="status">Monitoring paused</span></div>
+        <div class="status-line"><i id="status-dot"></i><strong id="status-label">On this PC only</strong><span id="monitor-status" role="status">Checking is off</span></div>
+
+        <section class="card welcome-card hidden" id="welcome-card" aria-labelledby="welcome-heading">
+          <div class="card-head"><div><h2 id="welcome-heading">Get started</h2><p>Three things to know.</p></div><button class="icon-button small" id="welcome-close" type="button" aria-label="Close this card" title="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
+          <ol>
+            <li>Turn on checking, then write in any app. Mistakes are underlined; click one for the fix.</li>
+            <li>To check text you already have, select it and press <b id="welcome-shortcut">Ctrl + Shift + Space</b>.</li>
+            <li>Everything is checked on this PC. Closing this window keeps ClearWrite running next to the clock.</li>
+          </ol>
+          <button class="primary" id="welcome-start" type="button">Turn on checking</button>
+        </section>
 
         <div class="tiles">
-          <div class="tile tile-accent"><div class="tile-top"><span>Checking</span><svg class="icon"><use href="#i-power"/></svg></div><div class="tile-value" id="monitor-heading">Paused</div><div class="tile-detail"><span class="connection-indicator" id="monitor-indicator"></span><span id="monitor-current-app">Not detected</span></div></div>
           <div class="tile"><div class="tile-top"><span>Fixed today</span><svg class="icon"><use href="#i-check"/></svg></div><div class="tile-value" id="tile-fixed">0</div><div class="tile-detail" id="tile-fixed-detail">No mistakes found yet</div></div>
+          <div class="tile"><div class="tile-top"><span>Fixed in 30 days</span><svg class="icon"><use href="#i-percent"/></svg></div><div class="tile-value" id="tile-accept">–</div><div class="tile-detail" id="tile-accept-detail">Of the mistakes found</div></div>
           <div class="tile"><div class="tile-top"><span>Words checked today</span><svg class="icon"><use href="#i-text"/></svg></div><div class="tile-value" id="tile-words">0</div><div class="tile-detail" id="tile-words-detail">In every app you write in</div></div>
-          <div class="tile"><div class="tile-top"><span>Fixes accepted</span><svg class="icon"><use href="#i-percent"/></svg></div><div class="tile-value" id="tile-accept">–</div><div class="tile-detail" id="tile-accept-detail">Last 30 days</div></div>
+          <div class="tile tile-accent"><div class="tile-top"><span>Checking</span><svg class="icon"><use href="#i-power"/></svg></div><div class="tile-value" id="monitor-heading">Paused</div><div class="tile-detail"><span class="connection-indicator" id="monitor-indicator"></span><span id="monitor-current-app">Not detected</span></div></div>
         </div>
+
+        <section class="card mode-card" aria-labelledby="mode-heading">
+          <div class="mode-row">
+            <h2 id="mode-heading">Where your writing is checked</h2>
+            <div class="segmented" role="radiogroup" aria-labelledby="mode-heading">
+              <label><input type="radio" name="proofreading-mode" value="offline" id="mode-offline"><span><svg class="icon"><use href="#i-shield"/></svg>On this PC only</span></label>
+              <label><input type="radio" name="proofreading-mode" value="ai" id="mode-ai"><span><svg class="icon"><use href="#i-spark"/></svg>AI-assisted</span></label>
+            </div>
+          </div>
+          <p class="mode-detail" id="mode-detail"></p>
+          <div class="scope-wrap" id="scope-wrap">
+            <span class="sub-label" id="scope-label">What is sent to the AI</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="scope-label">
+              <label><input type="radio" name="ai-scope" value="unsure" id="scope-unsure"><span>Only text the PC is unsure about</span></label>
+              <label><input type="radio" name="ai-scope" value="all" id="scope-all"><span>Every changed paragraph</span></label>
+            </div>
+          </div>
+          <div class="scope-hint hidden" id="scope-hint"><span id="scope-hint-text"></span><button class="secondary" id="scope-hint-button" type="button">Check all my text with AI</button></div>
+          <p class="mode-note" id="mode-note" role="status"></p>
+          <div class="live-provider-line" id="live-provider-line"><span class="live-indicator"></span><span id="live-provider-label"></span><span id="live-model-label"></span></div>
+        </section>
 
         <section class="card chart-card" aria-labelledby="chart-heading">
           <div class="card-head"><div><h2 id="chart-heading">Last 30 days</h2><p id="chart-summary">Mistakes found and fixed each day.</p></div><div class="legend"><span><i class="swatch swatch-found"></i>Found</span><span><i class="swatch swatch-fixed"></i>Fixed</span></div></div>
@@ -108,27 +140,10 @@
           </section>
         </div>
 
-        <section class="card" aria-labelledby="mode-heading">
-          <div class="card-head"><div><h2 id="mode-heading">Where your writing is checked</h2><p>Change this at any time; it applies to the next check.</p></div></div>
-          <div class="mode-options two" role="radiogroup" aria-labelledby="mode-heading">
-            <label class="mode-option"><input type="radio" name="proofreading-mode" value="offline" id="mode-offline"><span><b><svg class="icon"><use href="#i-shield"/></svg>On this PC only</b><small>Spelling and grammar are checked on this device. No account, key or internet needed; nothing is sent. English only.</small></span></label>
-            <label class="mode-option"><input type="radio" name="proofreading-mode" value="ai" id="mode-ai"><span><b><svg class="icon"><use href="#i-spark"/></svg>AI-assisted</b><small id="mode-ai-detail">After you pause, text is sent to your AI provider for context-aware fixes. Rephrase, tone and reply become available.</small></span></label>
-          </div>
-          <div class="scope-wrap" id="scope-wrap">
-            <div class="sub-label">What is sent to the AI</div>
-            <div class="segmented" role="radiogroup" aria-label="When AI-assisted is on, what is sent">
-              <label><input type="radio" name="ai-scope" value="unsure" id="scope-unsure"><span>Only text the PC is unsure about</span></label>
-              <label><input type="radio" name="ai-scope" value="all" id="scope-all"><span>Every changed paragraph</span></label>
-            </div>
-          </div>
-          <p class="mode-note" id="mode-note" role="status"></p>
-          <div class="live-provider-line"><span class="live-indicator"></span><span id="live-provider-label">Checked on this device</span><span id="live-model-label"></span></div>
-        </section>
-
         <div class="card-row">
           <section class="card">
             <div class="card-head"><div><h2>The app you're writing in</h2><p id="monitor-privacy">Password fields, read-only documents and excluded apps are never read.</p></div></div>
-            <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-app"/></svg></span><div><b id="current-app-name">No app yet</b><small>Last app with a text field</small></div><button class="text-button" id="allow-current-app" disabled>Add to allowed apps</button></div>
+            <div class="list-row"><span class="row-icon"><svg class="icon"><use href="#i-app"/></svg></span><div><b id="current-app-name">No app yet</b><small>Last app with a text field</small></div><label class="inline-switch"><span>Check here</span><input class="switch" id="current-app-toggle" type="checkbox" disabled></label></div>
             <div class="button-row"><button class="secondary" id="pause-monitor-hour"><svg class="icon"><use href="#i-pause"/></svg>Pause 1 hour</button><button class="secondary" id="pause-monitor-tomorrow">Pause until tomorrow</button></div>
           </section>
           <section class="card">
@@ -170,14 +185,14 @@
           <section class="card">
             <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-pen"/></svg></span><div><h2>How suggestions appear</h2><p>Choose how ClearWrite shows mistakes while you type.</p></div></div>
             <div class="mode-options two" role="radiogroup" aria-label="How suggestions appear" id="suggestion-style">
-              <label class="mode-option"><input type="radio" name="suggestion-style" value="inline"><span><b>Inline, like Grammarly</b><small>Mistakes are underlined. Hover or click one for a card with the fix; a small widget at the corner of the field shows the count.</small></span></label>
+              <label class="mode-option"><input type="radio" name="suggestion-style" value="inline"><span><b>In your text</b><small>Mistakes are underlined. Hover or click one for the fix. A small widget at the corner of the field lists every suggestion, in any app.</small></span></label>
               <label class="mode-option"><input type="radio" name="suggestion-style" value="panel"><span><b>Side panel</b><small>The ClearWrite panel opens next to the field while you write.</small></span></label>
             </div>
-            <label class="setting-row"><span><b>Underline mistakes in the text</b><small>In editors that report word positions</small></span><input class="switch" id="underlines-toggle" type="checkbox"></label>
+            <label class="setting-row"><span><b>Underline mistakes in the text</b><small>Works in apps that report where words are. In other apps, use the widget.</small></span><input class="switch" id="underlines-toggle" type="checkbox"></label>
           </section>
           <section class="card">
-            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-key"/></svg></span><div><h2>Keyboard shortcut</h2><p>Select text in another app, then press it to open ClearWrite. Default: Ctrl + Shift + Space.</p></div></div>
-            <div class="input-row"><input id="shortcut-input" class="mono" value="CommandOrControl+Shift+Space" aria-label="Keyboard shortcut"><button class="secondary" id="shortcut-save">Save</button></div>
+            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-key"/></svg></span><div><h2>Keyboard shortcut</h2><p>Select text in another app, then press it to open ClearWrite. To change it, click the box and press the new keys.</p></div></div>
+            <div class="input-row"><input id="shortcut-input" class="mono" value="Ctrl + Shift + Space" aria-label="Keyboard shortcut: press the keys to use" autocomplete="off" spellcheck="false"><button class="secondary" id="shortcut-save">Save</button></div>
           </section>
           <section class="card">
             <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-power"/></svg></span><div><h2>Startup</h2><p>Affects this Windows account only.</p></div></div>
@@ -205,21 +220,26 @@
 
         <div class="tab-panel hidden" data-panel="privacy" role="tabpanel">
           <section class="card">
-            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-app"/></svg></span><div><h2>Allowed apps</h2><p>Limit checking to apps you choose. Tip: on Home, use “Add to allowed apps” while an app is open.</p></div></div>
-            <label class="setting-row"><span><b>Check only the apps in this list</b><small>When on and the list is empty, no app is checked</small></span><input class="switch" id="restrict-apps-toggle" type="checkbox"></label>
-            <div class="input-row"><input id="allowed-apps-input" class="mono" aria-label="Allowed apps" placeholder="notepad, ms-teams"><button class="secondary" id="allowed-apps-save">Save</button></div>
-            <small class="hint">Windows process names, separated by commas.</small>
-          </section>
-          <section class="card">
-            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-block"/></svg></span><div><h2>Excluded apps</h2><p>ClearWrite never reads text in these apps.</p></div></div>
-            <div class="input-row"><input id="excluded-apps-input" class="mono" aria-label="Excluded apps" placeholder="myapp, keepass"><button class="secondary" id="excluded-apps-save">Save</button></div>
-            <small class="hint">ClearWrite, Command Prompt, PowerShell, Windows Terminal and Registry Editor are always excluded.</small>
+            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-app"/></svg></span><div><h2>Your apps</h2><p>Apps you have written in. Turn one off and ClearWrite stops reading text there.</p></div></div>
+            <ul class="app-list" id="app-list" aria-label="Apps ClearWrite has seen"></ul>
+            <p class="empty-note" id="app-list-empty">Apps appear here after you type in them with checking on.</p>
+            <small class="hint">Password fields, common terminals and password managers, and Registry Editor are never read.</small>
+            <details class="advanced">
+              <summary>Advanced</summary>
+              <h3>Excluded apps</h3>
+              <p class="hint">Windows process names, separated by commas. ClearWrite never reads text in these apps.</p>
+              <div class="input-row"><input id="excluded-apps-input" class="mono" aria-label="Excluded apps" placeholder="myapp, banking"><button class="secondary" id="excluded-apps-save">Save</button></div>
+              <h3>Allowed apps</h3>
+              <label class="setting-row"><span><b>Check only the apps in this list</b><small>When on and the list is empty, no app is checked</small></span><input class="switch" id="restrict-apps-toggle" type="checkbox"></label>
+              <div class="input-row"><input id="allowed-apps-input" class="mono" aria-label="Allowed apps" placeholder="notepad, ms-teams"><button class="secondary" id="allowed-apps-save">Save</button></div>
+            </details>
           </section>
           <section class="card">
             <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-clock"/></svg></span><div><h2>Writing stats and history</h2><p>Counts of words checked and mistakes fixed, and a 90-day history of your corrections with a few words around each. Turn history off or clear it on the History page.</p></div><button class="secondary" id="stats-reset">Reset stats</button></div>
           </section>
           <section class="card storage-block">
-            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-lock"/></svg></span><div><h2>Your data stays on this PC</h2><p>Preferences, your dictionary, learned corrections and encrypted keys are kept in your local ClearWrite folder. Nothing you write is logged.</p></div></div>
+            <div class="card-head"><span class="card-icon"><svg class="icon"><use href="#i-lock"/></svg></span><div><h2>Your data stays on this PC</h2><p>Settings, your dictionary, learned corrections, history and encrypted keys are kept in your local ClearWrite folder. Nothing you write is logged. Text leaves this PC only in AI-assisted mode, when it is sent to the provider you chose.</p></div></div>
+            <div class="button-row"><button class="secondary danger-button" id="delete-data" type="button">Delete all my data</button></div>
           </section>
         </div>
 

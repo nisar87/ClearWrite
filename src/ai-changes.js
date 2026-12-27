@@ -18,6 +18,10 @@ const isNumber = (token) => /\p{N}/u.test(token);
 function negationCount(text) {
   return tokenize(text.toLocaleLowerCase()).filter((token) => NEGATIONS.has(token) || CONTRACTED.test(token) || /n['’]t$/u.test(token)).length;
 }
+// Corrections add or drop a word or two; more than that says something else.
+const MAX_WORD_DIFFERENCE = 3;
+const wordCount = (text) => tokenize(text).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+
 function numbers(text) {
   return tokenize(text).filter(isNumber).map((token) => token.replace(/[.,:]+$/u, '')).sort();
 }
@@ -62,10 +66,11 @@ export function meaningRisks(before, after, atSentenceStart = true) {
     return !kept.some((word) => word === lower || (lower.length > 4 && editDistance(word, lower) <= 2));
   });
   if (lostName) risks.push('name');
+  if (Math.abs(wordCount(before) - wordCount(after)) > MAX_WORD_DIFFERENCE) risks.push('length');
   return risks;
 }
 
-const RISK_LABELS = { number: 'a number', negation: 'a negation (not, no, never…)', name: 'a name' };
+const RISK_LABELS = { number: 'a number', negation: 'a negation (not, no, never…)', name: 'a name', length: 'several words at once' };
 export function riskMessage(risks) {
   if (!risks.length) return '';
   const parts = risks.map((risk) => RISK_LABELS[risk]);
@@ -146,7 +151,9 @@ export function describeChange(before, after) {
 // pre-selected; meaning-changing ones need explicit acceptance.
 export function aiFindings(original, corrected) {
   const points = [...original];
-  return changeHunks(original, corrected).map((hunk) => {
+  // Paragraph and line breaks are the writer's layout, never a mistake to fix.
+  const layoutOnly = (hunk) => /[\r\n]/.test(hunk.before + hunk.after) && hunk.before.trim() === hunk.after.trim();
+  return changeHunks(original, corrected).filter((hunk) => !layoutOnly(hunk)).map((hunk) => {
     const prefix = points.slice(0, hunk.start).join('');
     const risks = meaningRisks(hunk.before, hunk.after, !prefix.trim() || /[.!?]["'”’)\]]*\s*$/u.test(prefix));
     return {
@@ -158,6 +165,7 @@ export function aiFindings(original, corrected) {
       ignored: false,
       appliedLocally: !risks.length,
       kind: risks.length ? 'AI-check' : 'AI',
+      confidence: risks.length ? 'review' : 'high',
       risks,
       start: hunk.start,
       end: hunk.end,
@@ -174,7 +182,10 @@ export function reviewAiCorrection(original, corrected) {
 }
 
 // For rewrites (clearer, tone), which are reviewed as a whole: what changed in meaning terms.
-export function rewriteWarning(original, rewritten) {
+// "10 am" and "10:00 AM" are the same number, and "cannot" and "unable to" the same negation.
+const plainWording = (text) => text.replace(/\b(\d{1,2}):00(?=\s*[ap]\.?m\b)/giu, '$1').replace(/\bunable\b/giu, 'not able');
+export function rewriteWarning(before, after) {
+  const [original, rewritten] = [before, after].map(plainWording);
   const risks = [];
   if (numbers(original).join('\u0000') !== numbers(rewritten).join('\u0000')) risks.push('number');
   if (negationCount(original) !== negationCount(rewritten)) risks.push('negation');

@@ -71,6 +71,10 @@ test('identical text yields no changes; rewrites get a meaning warning', () => {
   assert.deepEqual(aiFindings('Same text.', 'Same text.'), []);
   assert.equal(rewriteWarning('Ship 3 boxes, not 4.', 'Please ship three boxes rather than four.'), 'Check the result: it changes a number and a negation (not, no, never…).');
   assert.equal(rewriteWarning('Thanks for the update.', 'Thank you for the update.'), '');
+  assert.equal(rewriteWarning('I cannot come, move our 10 am call.', 'I am unable to come. Please move our 10:00 AM call.'), '');
+  assert.match(rewriteWarning('Move our 10 am call.', 'Please move our 11:00 AM call.'), /a number/);
+  assert.match(rewriteWarning('Move our 10 am call.', 'Please move our 10:30 AM call.'), /a number/);
+  assert.match(rewriteWarning('I can come.', 'I am unable to come.'), /a negation/);
 });
 
 test('each AI change carries a plain reason', async () => {
@@ -82,4 +86,23 @@ test('each AI change carries a plain reason', async () => {
   assert.equal(describeChange('are', 'is'), 'Word choice or grammar.');
   const review = reviewAiCorrection('Please send teh report by friday', 'Please send the report by Friday.');
   assert.deepEqual(review.findings.map((finding) => finding.message), ['Spelling.', 'Capitalisation and punctuation.']);
+});
+
+test('plain AI corrections are safe for Fix all, risky ones ask first', async () => {
+  const { reviewAiCorrection } = await import('./ai-changes.js');
+  assert.deepEqual(reviewAiCorrection('I recieve teh mail', 'I receive the mail').findings.map((finding) => finding.confidence), ['high', 'high']);
+  const risky = reviewAiCorrection('We need 15 chairs today', 'We need 50 chairs today').findings;
+  assert.ok(risky.every((finding) => finding.confidence === 'review'));
+});
+
+test('an answer that drops a whole clause is never a safe change', () => {
+  const original = 'Please ask the team to send the remaining files before we meet.';
+  const { findings } = reviewAiCorrection(original, 'Please ask');
+  assert.ok(findings.length);
+  assert.ok(findings.every((finding) => finding.choice === -1), 'the writer has to choose it');
+  assert.equal(composeText(original, findings), original);
+});
+
+test('line and paragraph breaks are layout, not mistakes', () => {
+  assert.deepEqual(aiFindings('Dear team,\rI has read it.', 'Dear team,\nI have read it.').map((finding) => finding.edits[0].text), ['have']);
 });

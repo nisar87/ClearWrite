@@ -113,6 +113,7 @@ export async function runDistributionSmoke({ app, BrowserWindow, safeStorage }, 
     assert.equal(stdout.trim(), 'ok');
     checks.push('packaged Windows accessibility helpers: compile passed');
     assert.equal(await validateWindowsInput(), true);
+    assert.equal(await validateWindowsInput('uia3'), true);
     checks.push('packaged keyboard/clipboard helper: compile passed (no input sent)');
   } catch (cause) { error = cause.stack || String(cause); }
   finally {

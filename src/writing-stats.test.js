@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { countWords, createWritingStats, dayKey, emptyStats, parseStatsFile, prune, recordDecisions, recordReview, snippet, summarize, CHART_DAYS } from './writing-stats.js';
@@ -140,4 +140,37 @@ test('the store saves, reloads, turns history off and clears it', async () => {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('with history off no words are kept anywhere, and clearing or age removes them too', () => {
+  const off = { ...emptyStats(), historyEnabled: false };
+  recordDecisions(off, TEXT, [spelling], { now: NOW });
+  assert.ok(!JSON.stringify(off).includes('recieve'));
+  assert.deepEqual(parseStatsFile(JSON.stringify({ historyEnabled: false, mistakes: [{ from: 'recieve', to: 'receive', count: 1 }] })).mistakes, []);
+  const on = emptyStats();
+  recordDecisions(on, TEXT, [spelling], { now: NOW });
+  assert.equal(on.mistakes.length, 1);
+  prune(on, NOW + 91 * 86400000);
+  assert.deepEqual([on.mistakes, on.history], [[], []]);
+});
+
+test('a history file that cannot be read is kept, and history stays off', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'clearwrite-stats-'));
+  try {
+    await writeFile(path.join(folder, 'writing-stats.json'), '{"historyEnabled":false,');
+    const stats = createWritingStats(folder);
+    await assert.rejects(stats.load(), /old file was kept/);
+    assert.equal(stats.summary().historyEnabled, false);
+    assert.ok((await readdir(folder)).some((name) => name.includes('.damaged-')));
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+test('quitting before the history was read never replaces it', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'clearwrite-stats-'));
+  try {
+    const file = path.join(folder, 'writing-stats.json');
+    await writeFile(file, '{"kept":true}');
+    await createWritingStats(folder).flush();
+    assert.equal(await readFile(file, 'utf8'), '{"kept":true}');
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });

@@ -32,17 +32,18 @@ test('the English dialect setting changes which spellings are flagged', async ()
 
 test('personal dictionary words stop being flagged and come back when removed', async () => {
   configureLocalProofreader({ dialect: 'american', words: [] });
-  const sentence = 'Please send the Zyntrix report to Nisar today.';
+  // Lower case: an unknown capitalised word inside a sentence is taken for a name.
+  const sentence = 'Please send the zyntrix report to Nisar today.';
   const before = await proofreadLocally(sentence);
   const flagged = before.findings.filter((finding) => finding.kind === 'Spelling').map((finding) => finding.original);
-  assert.ok(flagged.includes('Zyntrix'));
-  configureLocalProofreader({ words: ['Zyntrix', 'Nisar'] });
+  assert.ok(flagged.includes('zyntrix'));
+  configureLocalProofreader({ words: ['zyntrix', 'Nisar'] });
   const added = await proofreadLocally(sentence);
   assert.deepEqual(added.findings.filter((finding) => finding.kind === 'Spelling'), []);
   assert.equal(added.correctedText, sentence, 'added words are not changed');
   configureLocalProofreader({ words: ['Nisar'] });
   const removed = await proofreadLocally(sentence);
-  assert.ok(removed.findings.some((finding) => finding.original === 'Zyntrix'));
+  assert.ok(removed.findings.some((finding) => finding.original === 'zyntrix'));
   configureLocalProofreader({ words: [] });
 });
 
@@ -58,7 +59,7 @@ test('local findings keep the suggestion reviewable rather than silently applyin
 
 test('offline spelling fixes clear typos in the reported sentence', async () => {
   const review = await proofreadLocally('Ok then it is the time to throughly check and impelment the changes');
-  assert.equal(review.correctedText, 'Okay then it is the time to thoroughly check and implement the changes');
+  assert.equal(review.correctedText, 'Ok then it is the time to thoroughly check and implement the changes');
   for (const word of ['throughly', 'impelment']) {
     const finding = review.findings.find((item) => item.original === word);
     assert.equal(finding.appliedLocally, true);
@@ -192,7 +193,7 @@ test('a dropped apostrophe is offered as the contraction', async () => {
 
 test('the on-device grammar model adds context fixes Harper misses, when its files are installed', async (t) => {
   const { access } = await import('node:fs/promises');
-  try { await access(new URL('../assets/models/gec-t5-tiny/onnx/decoder_model_merged_quantized.onnx', import.meta.url)); }
+  try { await access(new URL('../assets/models/deepquill-gector/model.int8.onnx', import.meta.url)); }
   catch { t.skip('grammar model not fetched (npm run model:fetch)'); return; }
   configureLocalProofreader({ dialect: 'american', words: [] });
   const { localGrammarModelStatus } = await import('./local-proofread.js');
@@ -213,4 +214,135 @@ test('the on-device grammar model adds context fixes Harper misses, when its fil
   console.log(`model contributions: ${contributions.join(', ') || 'none'}`);
   const clean = await proofreadLocally('Her presentation covered pricing, onboarding and support.');
   assert.deepEqual(clean.findings, [], 'correct text is left alone');
+});
+
+test('every finding has a confidence, a short message and edits that compose to the corrected text', async () => {
+  configureLocalProofreader({ dialect: 'american', words: [] });
+  const text = 'she dont know the adress. He go to office every day, and I recieve teh files.';
+  const review = await proofreadLocally(text);
+  assert.ok(review.findings.length >= 5);
+  for (const finding of review.findings) {
+    assert.match(finding.confidence, /^(?:high|review)$/);
+    assert.ok(finding.message && finding.message.length <= 130);
+    assert.equal(finding.edits.length, finding.suggestions.length);
+    assert.equal(finding.choice, finding.appliedLocally ? 0 : -1);
+    if (!finding.appliedLocally) assert.equal(finding.confidence, 'review');
+  }
+  const spans = review.findings.map((finding) => finding.edits[0]);
+  for (let index = 1; index < spans.length; index += 1) assert.ok(spans[index].start >= spans[index - 1].end);
+});
+
+test('names in ordinary sentences are not flagged', async () => {
+  for (const text of ['Please ask Farhan and Oluwaseun about the invoice.', 'Anjali will meet Zbigniew at the station.']) {
+    const review = await proofreadLocally(text);
+    assert.deepEqual(review.findings, [], text);
+  }
+});
+
+test('spelling and rule findings arrive before the grammar models, once', async () => {
+  const partials = [];
+  const review = await proofreadLocally('She have recieved all of the new documents.', { onPartial: (result) => partials.push(result) });
+  assert.equal(partials.length, 1);
+  assert.equal(partials[0].partial, true);
+  assert.ok(partials[0].findings.some((finding) => finding.original === 'recieved'));
+  assert.equal(review.partial, undefined);
+  assert.equal(review.correctedText, 'She has received all of the new documents.');
+});
+
+test('a cancelled check rejects, and the next one is answered', async () => {
+  const early = new AbortController();
+  early.abort();
+  await assert.rejects(proofreadLocally('This is one sentence.', { signal: early.signal }), { name: 'AbortError' });
+  const controller = new AbortController();
+  const old = proofreadLocally('The old draft have a mistake in it. '.repeat(40), { signal: controller.signal });
+  const current = proofreadLocally('The new draft have a mistake in it.');
+  controller.abort();
+  await assert.rejects(old, { name: 'AbortError' });
+  assert.equal((await current).correctedText, 'The new draft has a mistake in it.');
+});
+
+test('a newer request does not wait behind an older long one', async () => {
+  const order = [];
+  const long = Array.from({ length: 30 }, (_, index) => `The team have finished task ${index} before the meeting.`).join(' ');
+  const slow = proofreadLocally(long).then(() => order.push('long'));
+  const quick = proofreadLocally('The short note have a mistake.').then(() => order.push('short'));
+  await Promise.all([slow, quick]);
+  assert.deepEqual(order, ['short', 'long']);
+});
+
+test('a word still being typed is not reported', async () => {
+  const review = await proofreadLocally('We will finish this tomorr');
+  assert.deepEqual(review.findings.filter((finding) => finding.kind === 'Spelling'), []);
+});
+
+test('an unmistakable typo is safe for Fix all, an ambiguous one is not', async () => {
+  configureLocalProofreader({ dialect: 'american', words: [] });
+  for (const [typo, word, sentence] of [['teh', 'the', 'We saw teh report.'], ['taht', 'that', 'I know taht she left.'], ['adn', 'and', 'We had tea adn coffee.'], ['wich', 'which', 'Tell me wich color you want.'], ['becuase', 'because', 'We left becuase it was late.']]) {
+    const review = await proofreadLocally(sentence);
+    const finding = review.findings.find((item) => item.original === typo);
+    assert.equal(finding?.suggestions[0], word);
+    assert.equal(finding.confidence, 'high', typo);
+  }
+  const unsure = await proofreadLocally('This is a definat answer.');
+  assert.equal(unsure.findings.find((item) => item.original === 'definat').confidence, 'review');
+});
+
+test('regular plurals of known words are accepted, wrong plurals are not', async () => {
+  for (const text of ['The popups are ready.', 'Please review the popups module today.', 'The gazebos need new webhooks.']) assert.deepEqual((await proofreadLocally(text)).findings, [], text);
+  for (const [text, word] of [['We have two childs.', 'childs'], ['She gave me the informations.', 'informations']]) {
+    assert.ok((await proofreadLocally(text)).findings.some((item) => item.original.includes(word)), text);
+  }
+});
+
+test('the same text always gives the same result', async () => {
+  const text = 'I recieve teh adress yesterday. She have two new informations.';
+  const first = await proofreadLocally(text);
+  configureLocalProofreader({ dialect: 'british', words: [] });
+  configureLocalProofreader({ dialect: 'american', words: [] });
+  for (let round = 0; round < 5; round += 1) assert.deepEqual(await proofreadLocally(text), first);
+});
+
+test('correct sentences are never changed by "Fix all"', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { composeText } = await import('./finding-edits.js');
+  const { sentences, nonAmerican } = JSON.parse(await readFile(new URL('../benchmark/correct-sentences.json', import.meta.url), 'utf8'));
+  for (const [dialect, texts] of [['british', nonAmerican], ['american', Object.values(sentences).flat()]]) {
+    configureLocalProofreader({ dialect, words: [] });
+    for (const text of texts) {
+      const { findings } = await proofreadLocally(text);
+      assert.equal(composeText(text, findings.filter((finding) => finding.confidence === 'high')), text);
+    }
+  }
+});
+
+test('an answer without every model says so', async () => {
+  const partials = [];
+  const review = await proofreadLocally('The new plans was ready before lunch.', { onPartial: (result) => partials.push(result) });
+  assert.equal(partials[0].complete, false);
+  assert.notEqual(review.complete, false);
+});
+
+test('well-known misspellings get their one correction, except the writer\'s own words', async () => {
+  configureLocalProofreader({ dialect: 'american', words: [] });
+  const fix = async (text) => { const { findings, correctedText } = await proofreadLocally(text); return [correctedText, findings.map((finding) => finding.confidence)]; };
+  assert.deepEqual(await fix('Wait untill he comes.'), ['Wait until he comes.', ['high']]);
+  assert.deepEqual(await fix('Thier calender looks wierd.'), ['Their calendar looks weird.', ['high', 'high', 'high']]);
+  assert.deepEqual((await proofreadLocally('We had lunch with Mr. Jist today.')).findings.filter((finding) => finding.suggestions[0] === 'Gist'), []);
+  assert.equal((await proofreadLocally('El responsable profesional.')).supported, false, 'Spanish stays unchecked');
+  configureLocalProofreader({ dialect: 'american', words: ['untill'] });
+  assert.deepEqual((await proofreadLocally('Wait untill he comes.')).findings, []);
+  configureLocalProofreader({ dialect: 'american', words: [] });
+});
+
+test('the misspelling list holds only misspellings, each with a correctly spelled answer', async () => {
+  const { commonMisspellings } = await import('./common-misspellings.js');
+  configureLocalProofreader({ dialect: 'american', words: [] });
+  const pairs = commonMisspellings();
+  assert.ok(pairs.length > 250);
+  assert.equal(new Set(pairs.map(([wrong]) => wrong)).size, pairs.length);
+  const answers = pairs.map(([, right]) => right);
+  for (let at = 0; at < answers.length; at += 40) {
+    const { findings } = await proofreadLocally(`The words are ${answers.slice(at, at + 40).join(', ')}.`);
+    assert.deepEqual(findings.filter((finding) => finding.kind === 'Spelling' && !finding.original.includes('apologise')).map((finding) => finding.original), []);
+  }
 });

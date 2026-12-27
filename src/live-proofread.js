@@ -1,5 +1,5 @@
 export const MAX_LIVE_DRAFT_LENGTH = 6000;
-export const MIN_LIVE_DRAFT_LENGTH = 12;
+export const MIN_LIVE_DRAFT_LENGTH = 6;
 
 const URL_PATTERN = /\b(?:(?:https?|ftp):\/\/|www\.)[^\s<>"'`]+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:\/[^\s<>"'`]*)?/giu;
 const EMAIL_PATTERN = /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/giu;
@@ -43,17 +43,30 @@ export function isBrowserAddressField(snapshot) {
   return /address(?:\s+and\s+search)?[\s_-]*bar|omnibox|url[\s_-]*bar|web\s+address/i.test(fieldLabel);
 }
 
-export function isEligibleMonitorField(snapshot) {
-  return snapshot?.active === true && snapshot.editable === true && snapshot.readOnly === false &&
-    (!snapshot.controlType || EDITOR_CONTROL_TYPES.has(snapshot.controlType)) &&
-    typeof snapshot.text === 'string' && snapshot.text.length <= MAX_LIVE_DRAFT_LENGTH &&
-    !isBrowserAddressField(snapshot);
+// The "File name" box of a save dialog holds a name, not writing. Windows' own dialogs are
+// recognised in any language by IsFileNameBox in editor-reader.cs.
+export function isFileNameField(snapshot) {
+  return /^file\s*name\s*:?$/i.test(String(snapshot?.controlName || '').trim());
 }
 
-export function hasProofreadableProse(value) {
+// A web editor without a textbox role (Quill, for example) is a group. The reader reports one
+// only when it is focused and its text is writable (CanReadTextRange in editor-reader.cs).
+const isRolelessEditor = (snapshot) => snapshot.controlType === 'ControlType.Group' && snapshot.reader === 'text';
+
+export function isEligibleMonitorField(snapshot) {
+  return snapshot?.active === true && snapshot.editable === true && snapshot.readOnly === false &&
+    (!snapshot.controlType || EDITOR_CONTROL_TYPES.has(snapshot.controlType) || isRolelessEditor(snapshot)) &&
+    typeof snapshot.text === 'string' && snapshot.text.length <= MAX_LIVE_DRAFT_LENGTH &&
+    !isBrowserAddressField(snapshot) && !isFileNameField(snapshot);
+}
+
+// "I went home.Then I slept": two sentences without a space, not a web address.
+const isMissingSpace = (url) => /^\p{Ll}+\.\p{Lu}\p{Ll}+$/u.test(url);
+
+export function hasProofreadableProse(value, minimum = MIN_LIVE_DRAFT_LENGTH) {
   if (typeof value !== 'string') return false;
-  const prose = value.replace(URL_PATTERN, ' ').replace(EMAIL_PATTERN, ' ').trim();
-  if (prose.length < MIN_LIVE_DRAFT_LENGTH) return false;
+  const prose = value.replace(URL_PATTERN, (url) => (isMissingSpace(url) ? url : ' ')).replace(EMAIL_PATTERN, ' ').trim();
+  if (prose.length < minimum) return false;
   const words = prose.match(/[\p{L}]+(?:['’][\p{L}]+)*/gu) || [];
   return words.length >= 2 && words.filter((word) => word.length >= 2).length >= 2;
 }
@@ -69,6 +82,7 @@ export function protectUrls(value) {
   while (value.includes(prefix)) prefix = `_${prefix}`;
   const urls = [];
   const input = value.replace(URL_PATTERN, (url) => {
+    if (isMissingSpace(url)) return url;
     const token = `${prefix}${urls.length}__`;
     urls.push({ token, url });
     return token;
@@ -79,7 +93,7 @@ export function protectUrls(value) {
 export function restoreUrls(value, protectedDraft) {
   if (!protectedDraft.urls.length) return value;
   if (protectedDraft.urls.some(({ token }) => !value.includes(token))) return protectedDraft.original;
-  return protectedDraft.urls.reduce((text, { token, url }) => text.replace(token, url), value);
+  return protectedDraft.urls.reduce((text, { token, url }) => text.replace(token, () => url), value);
 }
 
 export function appendContinuation(original, continuation) {
@@ -101,7 +115,9 @@ export function preserveOuterWhitespace(original, corrected) {
 export function matchLineEndings(original, corrected) {
   if (typeof corrected !== 'string') return corrected;
   const normalized = corrected.replace(/\r\n/g, '\n');
-  return original.includes('\r\n') ? normalized.replace(/\n/g, '\r\n') : normalized;
+  if (original.includes('\r\n')) return normalized.replace(/\n/g, '\r\n');
+  // Word and other rich editors report paragraphs separated by a lone carriage return.
+  return original.includes('\r') && !original.includes('\n') ? normalized.replace(/\n/g, '\r') : normalized;
 }
 
 const COMMENTARY_PATTERN = /^\s*(?:here(?:'|’)?s|here is|sure[,!.]|certainly[,!.]|corrected(?: text| version)?:|the corrected)/i;

@@ -1,14 +1,17 @@
 {
   "minimum": {
     "spellingSelected": 11,
-    "grammarExact": 42,
-    "holdoutExact": 27,
-    "holdoutDetected": 28
+    "grammarExact": 58,
+    "holdoutExact": 38,
+    "holdoutDetected": 38,
+    "writingDevExact": 147,
+    "writingHeldoutExact": 67
   },
   "maximum": {
     "spellingWrong": 0,
     "grammarWrongChanges": 0,
     "holdoutWrongChanges": 0,
+    "correctChangedAtHigh": 0,
     "cleanChanged": 0,
     "cleanFindings": 0,
     "shortTextP95Ms": 150

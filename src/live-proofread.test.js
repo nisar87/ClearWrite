@@ -4,8 +4,8 @@ import { appendContinuation, hasProofreadableProse, isBrowserAddressField, isEli
 
 test('live drafts trim surrounding whitespace and wait for enough context', () => {
   assert.equal(prepareLiveDraft('  A short draft.  '), 'A short draft.');
-  assert.equal(isReadyForLiveProofread('A short dra'), false);
-  assert.equal(isReadyForLiveProofread('A short draft.'), true);
+  assert.equal(isReadyForLiveProofread('Hi yo'), false);
+  assert.equal(isReadyForLiveProofread('helo ther'), true);
 });
 
 test('live drafts reject non-text and enforce a bounded request size', () => {
@@ -37,6 +37,19 @@ test('editable browser document fields activate immediately on focus', () => {
   const editor = { active: true, editable: true, readOnly: false, text: 'An existing draft in a browser editor.', processName: 'chrome', controlType: 'ControlType.Document', changed: false };
   assert.equal(isEligibleMonitorField(editor), true);
   assert.equal(isEligibleMonitorField({ ...editor, controlName: 'Address and search bar' }), false);
+});
+
+test('the file name box of a save dialog is not writing', () => {
+  const box = { active: true, editable: true, readOnly: false, text: 'Teh report for tomorow', processName: 'winword', controlType: 'ControlType.Edit' };
+  for (const controlName of ['File name:', 'File Name', 'file name']) assert.equal(isEligibleMonitorField({ ...box, controlName }), false, controlName);
+  for (const controlName of ['Message', 'Describe the file name rules', '']) assert.equal(isEligibleMonitorField({ ...box, controlName }), true, controlName);
+});
+
+test('a web editor without a role counts only when its writable text was read', () => {
+  const editor = { active: true, editable: true, readOnly: false, text: 'An existing draft in a web editor.', processName: 'chrome', controlType: 'ControlType.Group', reader: 'text' };
+  assert.equal(isEligibleMonitorField(editor), true);
+  assert.equal(isEligibleMonitorField({ ...editor, reader: 'value' }), false);
+  assert.equal(isEligibleMonitorField({ ...editor, readOnly: true }), false);
 });
 
 test('changing playback and other widget values never qualifies as writing', () => {
@@ -95,6 +108,7 @@ test('suggestions keep the field\'s Windows line endings', async () => {
   const { matchLineEndings } = await import('./live-proofread.js');
   assert.equal(matchLineEndings('One line.\r\nTwo line.', 'One line.\nTwo lines.'), 'One line.\r\nTwo lines.');
   assert.equal(matchLineEndings('One line.\nTwo line.', 'One line.\r\nTwo lines.'), 'One line.\nTwo lines.');
+  assert.equal(matchLineEndings('One line.\rTwo line.', 'One line.\nTwo lines.'), 'One line.\rTwo lines.', 'Word separates paragraphs with a lone carriage return');
 });
 
 test('unsafe AI rewrites are rejected in favour of no suggestion', async () => {
@@ -113,4 +127,17 @@ test('regression: a correct fix of a short, heavily misspelled sentence is not r
   assert.equal(isSafeCorrection('i has a eror in this sentense', 'I have an error in this sentence.'), true);
   assert.equal(isSafeCorrection('teh qick brwn fox jumpd ovr teh lazy dog', 'The quick brown fox jumped over the lazy dog.'), true);
   assert.equal(isSafeCorrection('Can we meet tomorrow to discuss the budget plan?', 'Let us schedule a call next week about finances and planning?'), false);
+});
+
+test('a link containing dollar signs comes back unchanged', async () => {
+  const { protectUrls, restoreUrls } = await import('./live-proofread.js');
+  const text = 'see https://example.com/?a=$$b&c=$& now';
+  const kept = protectUrls(text);
+  assert.equal(restoreUrls(kept.input, kept), text);
+});
+
+test('a missing space between sentences is not mistaken for a web address', async () => {
+  const { protectUrls } = await import('./live-proofread.js');
+  assert.equal(protectUrls('I went home.Then I slept').urls.length, 0);
+  assert.equal(protectUrls('See example.com and www.Site.Org today').urls.length, 2);
 });

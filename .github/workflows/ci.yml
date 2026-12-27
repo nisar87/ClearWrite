@@ -17,9 +17,9 @@ jobs:
       # Unit tests and the offline benchmark do not launch Electron.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.12'
           cache: npm
@@ -28,6 +28,12 @@ jobs:
       # npm skips it as an optional dependency.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Reuse downloaded grammar models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: assets/models/*/
+          key: grammar-models-${{ hashFiles('assets/models/grammar-model.json', 'scripts/quantize-onnx-model.js') }}
 
       - name: Fetch the on-device grammar model (pinned, checksum-verified)
         run: npm run model:fetch
@@ -71,15 +77,21 @@ jobs:
       CLEARWRITE_DIST_WITHOUT_CHATGPT: '1'
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.12'
           cache: npm
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Reuse downloaded grammar models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: assets/models/*/
+          key: grammar-models-${{ hashFiles('assets/models/grammar-model.json', 'scripts/quantize-onnx-model.js') }}
 
       # electron-builder packages node_modules/electron/dist; make sure the binary is present.
       - name: Fetch the on-device grammar model (pinned, checksum-verified)
@@ -140,28 +152,3 @@ jobs:
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-
-  # Phase 3 evaluation: a small sentence-level grammar model on the same benchmark, raw and
-  # through ClearWrite's meaning guard. Evaluation only; nothing here ships.
-  model-eval:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.12'
-          cache: npm
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Evaluate t5-tiny grammar model (MIT, C4_200M)
-        run: node scripts/evaluate-gec-model.js rabden/t5-tiny-gec-hone t5-tiny
-      - name: Upload model reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: model-eval
-          path: benchmark/results/
-          if-no-files-found: ignore

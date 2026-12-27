@@ -17,7 +17,9 @@ normally included with Windows 10/11 are required. Organisation security
 policies may block PowerShell helpers or accessibility access. Do not disable
 antivirus or organisational protections to run this application.
 
-This beta is unsigned. Windows may show an unknown-publisher warning. Obtain
+The download is about 350 MB because the grammar models are included; checking
+uses about 1 GB of memory. This beta is unsigned. Windows may show an
+unknown-publisher warning. Obtain
 it only from https://github.com/nisar87/ClearWrite/releases and compare the
 SHA-256 checksum with SHA256SUMS.txt. Do not ignore an antivirus detection.
 
@@ -25,8 +27,10 @@ SHA-256 checksum with SHA256SUMS.txt. Do not ignore an antivirus detection.
 
 1. Offline only is the default; no account or internet is required for checking.
 2. Turn on the "Checking" switch at the top of the ClearWrite window and type in an editable text field.
-3. Review the writing panel's suggestions. Copy them or use Apply where supported.
-4. Alternatively select text and press Ctrl+Shift+Space.
+3. Mistakes are underlined. Click one for the fix, or use the small widget at the
+   corner of the field to see every suggestion or fix the safe ones together.
+4. For text you already have, select it and press Ctrl+Shift+Space. The panel takes
+   the keyboard: Tab moves, Enter chooses, Esc closes it.
 5. Closing the main window leaves ClearWrite in the tray. Use Quit there to exit.
 
 English spelling and basic grammar are supported offline. Choose your English
@@ -34,36 +38,16 @@ dialect in Settings. Offline checking is not exhaustive or AI-level understandin
 Use the shortcut when an editor does not expose its text. Some editors are
 copy-only, and elevated/remote/protected windows may not work automatically.
 
-## Optional ChatGPT
+## Optional AI assistance
 
-The ChatGPT component is included; no DevKit installation is required.
-Choose ChatGPT in Settings, click Continue with ChatGPT, sign in using YOUR
-account in the browser and authorise plan usage. Then select a returned model
-and choose AI-assisted on the Home page.
-
-An eligible ChatGPT Plus/Pro account and internet access are required for this
-plan-based integration. Having a free ChatGPT account alone is not sufficient.
-Account/workspace restrictions and usage limits can prevent access. Sign-in is
-not a guarantee of inference access. No separate API key is required for an
-eligible, successfully authorised plan-based connection.
-
-Official requirements: https://developers.openai.com/siwc/quickstart
-If access is denied by your organisation, contact its administrator or use
-Offline only/Gemini. ClearWrite cannot bypass account restrictions.
-
-The bundled ChatGPT DevKit is NONCOMMERCIAL ONLY. This includes restrictions
-on employer/client/business-related use even when the application is free.
-Read SIWC-DEVKIT-LICENSE.txt before using it. ClearWrite's MIT license does not
-override that component's license. This distribution is for personal,
-noncommercial use; obtain appropriate permissions before business deployment.
-
-Alternatively, choose Gemini, save your own Gemini API key, verify it, then
-enable AI-assisted. Provider billing and limits are separate.
+In Settings > AI, save your own Google Gemini API key, then choose AI-assisted on
+the Home page. Google's limits and billing apply to your key. Releases do not
+include ChatGPT sign-in; it needs a build from source (see the README).
 
 ## Updates
 
 Setup-installed copies check GitHub 20 seconds after startup and every six hours.
-Settings > Updates has a manual check and an automatic-check toggle. Updates are
+Settings › Appearance & updates has a manual check and an automatic-check toggle. Updates are
 separate from AI/offline proofreading; GitHub receives normal network metadata,
 never your writing, personal dictionary or AI credentials.
 
@@ -83,17 +67,19 @@ are not bundled, and no GitHub token is shipped in the application.
 
 Monitoring and AI are off initially. Offline checking stays on the device.
 AI-assisted sends eligible text to the selected provider after you pause.
-Do not enable monitoring for sensitive apps; configure exclusions or an allowlist.
+Terminals and common password managers are never read. Turn checking off for other
+sensitive apps in Settings > Privacy.
 ClearWrite does not send messages or automatically apply suggestions.
 
-Installed/ZIP copies store settings, encrypted provider credentials, logs, and
-the personal dictionary in %APPDATA%\ClearWrite. CLEARWRITE_DATA_DIR overrides
+Settings, encrypted provider credentials, logs, the personal dictionary, learned
+corrections, and stats with a 90-day history of your corrections are stored in
+%APPDATA%\ClearWrite. CLEARWRITE_DATA_DIR overrides
 the settings/credential folder; CLEARWRITE_DICTIONARY_DIR overrides the dictionary.
 Never share those folders. Each person signs in independently.
 
 Uninstall through Windows Settings > Apps, or delete the extracted ZIP folder
-after quitting. User data is retained. To remove it permanently, disconnect
-providers first, quit ClearWrite and remove %APPDATA%\ClearWrite yourself.
+after quitting. Your data is kept. To remove it too, first choose Settings > Privacy >
+Delete all my data, then quit and uninstall.
 
 This is a beta: packaged startup/offline checks do not prove every third-party
-editor works, and ChatGPT sign-in/inference still needs a real account test.
+editor works.

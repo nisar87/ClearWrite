@@ -223,7 +223,8 @@ test('rich documents offer Apply fixes only for suggestions made of individual e
   const { supportsSpanApply } = await import('./monitor-session.js');
   const doc = { replaceSupported: false, reader: 'text', runtimeId: '42.7' };
   assert.equal(supportsSpanApply(doc), true);
-  assert.equal(supportsSpanApply({ ...doc, reader: 'uia3-value' }), false, 'UIA3 runtime ids cannot be matched by the helper');
+  assert.equal(supportsSpanApply({ ...doc, reader: 'uia3-value', runtimeId: 'uia3:42.7' }), true);
+  assert.equal(supportsSpanApply({ ...doc, reader: 'legacy' }), false, 'readers without a matching helper stay copy-only');
   assert.equal(supportsSpanApply({ ...doc, replaceSupported: true }), false);
   const edits = [{ original: 'Teh', suggestions: ['The'], edits: [{ start: 0, end: 3, text: 'The' }], choice: 0 }];
   const withEdits = monitorView(step(createMonitorSession(), { type: 'field', snapshot: field('d', 'Teh doc.', doc), edited: true }, { type: 'suggestion', revision: 1, suggestion: { text: 'The doc.', findings: edits } }));
@@ -231,4 +232,43 @@ test('rich documents offer Apply fixes only for suggestions made of individual e
   assert.equal(withEdits.applyMode, 'spans');
   const rewrite = monitorView(step(createMonitorSession(), { type: 'field', snapshot: field('d', 'Teh doc.', doc), edited: true }, { type: 'suggestion', revision: 1, suggestion: { text: 'The document.', findings: [] } }));
   assert.equal(rewrite.canApply, false, 'whole rewrites stay copy-only in documents');
+});
+
+test('fixes in unchanged text stay visible while the writer keeps typing', () => {
+  const finding = { kind: 'Spelling', original: 'Teh', start: 0, end: 3, edits: [{ start: 0, end: 3, text: 'The' }], choice: 0 };
+  let session = step(createMonitorSession(), { type: 'field', snapshot: field('a', 'Teh draft'), edited: true });
+  session = step(session, { type: 'suggestion', revision: session.revision, suggestion: { text: 'The draft', findings: [finding] } });
+  session = step(session, { type: 'field', snapshot: field('a', 'Teh draft is'), edited: true });
+  assert.equal(session.suggestion, null);
+  assert.deepEqual(session.carried, [finding]);
+  session = step(session, { type: 'field', snapshot: field('a', 'Teh draft is l'), edited: true });
+  assert.deepEqual(session.carried, [finding], 'still valid after a second edit without a new result');
+  session = step(session, { type: 'field', snapshot: field('a', 'The draft is l'), edited: true });
+  assert.deepEqual(session.carried, []);
+});
+
+test('undo stays available when other fixes remain, until the text changes', () => {
+  let session = step(createMonitorSession(), { type: 'field', snapshot: field('a', 'Teh adress'), edited: true });
+  session = step(session, { type: 'applied', revision: session.revision, text: 'The adress' });
+  const finding = { original: 'adress', start: 4, end: 10, edits: [{ start: 4, end: 10, text: 'address' }], choice: 0 };
+  session = step(session, { type: 'suggestion', revision: session.revision, suggestion: { source: 'local', supported: true, text: 'The address', findings: [finding] } });
+  assert.equal(monitorView(session).canUndo, true);
+  const undone = step(session, { type: 'undone', revision: session.revision });
+  assert.equal(undone.text, 'Teh adress');
+  assert.equal(undone.suggestion, null);
+  session = step(session, { type: 'field', snapshot: field('a', 'The adress!'), edited: true });
+  assert.equal(monitorView(session).canUndo, false);
+});
+
+test('a block of text the app puts into an untouched field counts as text that was already there', () => {
+  const quote = 'On Monday Sam wrote that the delivery will be late this week.';
+  let session = step(createMonitorSession(), { type: 'field', snapshot: field('a', ''), edited: false });
+  session = step(session, { type: 'field', snapshot: field('a', quote), edited: true });
+  assert.equal(session.openedText, quote);
+  session = step(session, { type: 'field', snapshot: field('a', `Ok. ${quote}`), edited: true });
+  assert.equal(session.openedText, quote);
+  let typing = step(createMonitorSession(), { type: 'field', snapshot: field('b', ''), edited: false });
+  typing = step(typing, { type: 'field', snapshot: field('b', 'I think'), edited: true });
+  typing = step(typing, { type: 'field', snapshot: field('b', `I think ${quote}`), edited: true });
+  assert.equal(typing.openedText, '', 'once writing has begun, additions are the writer\'s');
 });

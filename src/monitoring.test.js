@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isMonitoringActive, isProcessAllowed, monitoringPauseDeadline, normalizeProcessNames } from './monitoring.js';
-import { isRemoteSessionApp } from './monitoring.js';
+import { isRemoteSessionApp, seenAppList } from './monitoring.js';
 import { createMonitorWatchdog } from './monitor-watchdog.js';
 
 test('monitor watchdog expires once, is renewed by heartbeats and stops on shutdown', () => {
@@ -52,6 +52,7 @@ test('app restrictions always honor protected and user-excluded processes', () =
   assert.equal(isProcessAllowed('notepad.exe', true, ['notepad']), true);
   assert.equal(isProcessAllowed('chrome', true, ['notepad']), false);
   assert.equal(isProcessAllowed('powershell', false, []), false);
+  assert.equal(isProcessAllowed('KeePassXC.exe', false, []), false);
   assert.equal(isProcessAllowed('custom-editor', false, [], ['custom-editor']), false);
 });
 
@@ -61,4 +62,11 @@ test('remote desktop and VM viewers are recognised as sessions whose fields cann
   assert.equal(isRemoteSessionApp('vmconnect'), true);
   assert.equal(isRemoteSessionApp('notepad'), false);
   assert.equal(isRemoteSessionApp(undefined), false);
+});
+
+test('the app list shows each known app once with whether it is checked', () => {
+  const list = seenAppList(['chrome', 'slack', 'chrome', 'cmd'], { excludedApps: ['slack'] });
+  assert.deepEqual(list, [{ name: 'chrome', label: 'Google Chrome', enabled: true }, { name: 'slack', label: 'Slack', enabled: false }]);
+  assert.equal(seenAppList(['chrome'], { restrictToAllowedApps: true, allowedApps: [] })[0].enabled, false);
+  assert.deepEqual(normalizeProcessNames(['Notepad++.exe']), ['notepad++']);
 });

@@ -66,8 +66,10 @@ public static class ClearWriteEditorReader {
     var info = new GUIINFO(); info.Size = Marshal.SizeOf(typeof(GUIINFO));
     return GetForegroundWindow() == foreground && GetGUIThreadInfo(thread, ref info) && info.Focus == expected;
   }
-  public static bool CanReadTextRange(ControlType role, bool collapsed, object readOnly) {
-    return (role == ControlType.Edit || role == ControlType.Document || role == ControlType.ComboBox)
+  // Web editors without a textbox role (Quill, for example) appear as a group. Browsers give a
+  // group a text range only when it is editable, so one counts when it holds the focus itself.
+  public static bool CanReadTextRange(ControlType role, bool collapsed, object readOnly, bool focused) {
+    return (role == ControlType.Edit || role == ControlType.Document || role == ControlType.ComboBox || (focused && role == ControlType.Group))
       && collapsed && readOnly is bool && !(bool)readOnly;
   }
   public static bool CanReadValueRole(ControlType role) {
@@ -79,6 +81,14 @@ public static class ClearWriteEditorReader {
       || role == ControlType.RadioButton || role == ControlType.Hyperlink || role == ControlType.MenuItem || role == ControlType.TabItem;
   }
 
+  // A console window belongs to whatever program runs in it, so it is told by its class.
+  public static bool IsConsole(string windowClass) { return windowClass == "ConsoleWindowClass" || windowClass == "mintty"; }
+
+  // The file name box of Windows' save (1001) and open (1148) dialogs, in any language.
+  public static bool IsFileNameBox(string windowClass, string automationId) {
+    return windowClass == "#32770" && (automationId == "1001" || automationId == "1148" || automationId == "FileNameControlHost");
+  }
+
   public static Dictionary<string, object> Read(long handle, int ownPid, string[] excluded, string[] allowed, bool restricted) {
     var foreground = new IntPtr(handle);
     uint hostPid; uint thread = GetWindowThreadProcessId(foreground, out hostPid);
@@ -86,7 +96,7 @@ public static class ClearWriteEditorReader {
     try {
       host = ProcessName((int)hostPid);
       if (hostPid == ownPid) return Away("self", "clearwrite");
-      if (Contains(excluded, host)) return Away("excludedApp", host);
+      if (Contains(excluded, host) || IsConsole(ClassName(foreground))) return Away("excludedApp", host);
       if (restricted && !Contains(allowed, host)) return Away("notAllowed", host);
       var gui = new GUIINFO(); gui.Size = Marshal.SizeOf(typeof(GUIINFO));
       GetGUIThreadInfo(thread, ref gui);
@@ -110,6 +120,7 @@ public static class ClearWriteEditorReader {
         // Changing a seek bar/volume/progress value is not a text edit. Do not
         // read its value or climb past it into the surrounding web document.
         if (IsNonTextInteraction(current.ControlType)) return Away("nonTextControl", host);
+        if (IsFileNameBox(ClassName(foreground), current.AutomationId)) return Away("nonTextControl", host);
         object value;
         if (CanReadValueRole(current.ControlType) && candidate.TryGetCurrentPattern(ValuePattern.Pattern, out value)) {
           var pattern = (ValuePattern)value;
@@ -132,7 +143,7 @@ public static class ClearWriteEditorReader {
             if (readOnlyValue is bool && (bool)readOnlyValue) { readOnly = true; break; }
             // TextPattern alone is not evidence of an editor. Require a collapsed caret,
             // explicit writable range, an editing role and focus inside this container.
-            if (CanReadTextRange(current.ControlType, collapsed, readOnlyValue)) {
+            if (CanReadTextRange(current.ControlType, collapsed, readOnlyValue, Automation.Compare(candidate, focus))) {
               var range = pattern.DocumentRange;
               string text = range.GetText(Limit + 1);
               bool partial = text.Length > Limit;

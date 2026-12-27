@@ -13,14 +13,19 @@ const helperPath = fileURLToPath(new URL('./input-helper.ps1', import.meta.url))
 const STARTUP_TIMEOUT_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 12_000;
 
-let helper;
+// Fields read through UIA3 carry this prefix on their runtime id (see NativeSnapshot in
+// editor-reader.cs); only a helper built on UIA3 can find them again.
+const UIA3 = 'uia3:';
+
+// kind ('managed' or 'uia3') -> running helper. The second one starts when such a field needs it.
+const helpers = new Map();
 let nextId = 1;
 
 const b64 = (value) => (value ? Buffer.from(String(value), 'utf8').toString('base64') : '-');
 const unb64 = (value) => Buffer.from(String(value || ''), 'base64').toString('utf8');
 
-function startHelper() {
-  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'Bypass', '-File', helperPath], {
+function startHelper(kind) {
+  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'Bypass', '-File', helperPath, ...(kind === 'uia3' ? ['-Uia3'] : [])], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -51,7 +56,7 @@ function startHelper() {
     }
   });
   const fail = (error) => {
-    if (helper === state) helper = undefined;
+    if (helpers.get(kind) === state) helpers.delete(kind);
     state.rejectReady(error);
     for (const request of state.pending.values()) { clearTimeout(request.timer); request.reject(error); }
     state.pending.clear();
@@ -62,54 +67,65 @@ function startHelper() {
   return state;
 }
 
-async function request(action, target = 0, fields = []) {
-  helper ??= startHelper();
-  const state = helper;
+function helperFor(kind) {
+  if (!helpers.has(kind)) helpers.set(kind, startHelper(kind));
+  return helpers.get(kind);
+}
+
+// `fields[0]` is the runtime id of the field the action is for, when it has one.
+async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOUT_MS, kind = String(fields[0] || '').startsWith(UIA3) ? 'uia3' : 'managed') {
+  const state = helperFor(kind);
+  if (kind === 'uia3' && fields.length) fields = [fields[0].slice(UIA3.length), ...fields.slice(1)];
   await state.ready;
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       state.pending.delete(id);
-      reject(new Error('Windows did not complete the action in time. Nothing else was changed.'));
-      // A stuck helper is replaced on the next request.
-      state.child.kill();
-    }, REQUEST_TIMEOUT_MS);
+      reject(new Error('The app did not respond. Check your text there before you try again.'));
+      // The next request gets a new helper. This one may still finish and put the user's clipboard
+      // back, so it is asked to stop and only ended if it stays stuck.
+      if (helpers.get(kind) === state) helpers.delete(kind);
+      state.child.stdin.end();
+      setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 8000).unref();
+    }, timeout);
     state.pending.set(id, { resolve, reject, timer });
     state.child.stdin.write(`${id} ${action} ${Number(target) || 0} ${fields.map(b64).join(' ')}\n`);
   });
 }
 
 export function warmWindowsInput() {
-  helper ??= startHelper();
-  return helper.ready;
+  return helperFor('managed').ready;
 }
 
 export function stopWindowsInput() {
-  const state = helper;
-  helper = undefined;
-  if (!state) return;
-  try { state.child.stdin.end(); } catch { /* already closed */ }
-  setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 3000).unref();
+  for (const state of helpers.values()) {
+    try { state.child.stdin.end(); } catch { /* already closed */ }
+    setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 3000).unref();
+  }
+  helpers.clear();
 }
 
-export async function validateWindowsInput() {
-  return (await request('validate')).ok === true;
+export async function validateWindowsInput(kind = 'managed') {
+  return (await request('validate', 0, [], REQUEST_TIMEOUT_MS, kind)).ok === true;
 }
 
 // Copies the current selection in the foreground app and restores the user's clipboard.
-// Returns { target, copied, text, x, y }: copied is false when nothing was selected.
-export async function captureSelection() {
-  const result = await request('capture');
+// Returns { target, copied, excluded, text, x, y }: copied is false when nothing was selected.
+// excludedApps: process names in which nothing is copied; `excluded` is then true.
+export async function captureSelection({ excludedApps = [] } = {}) {
+  const result = await request('capture', 0, excludedApps.length ? [excludedApps.join('\n')] : []);
   if (!Number.isSafeInteger(result.target)) throw new Error('Windows returned an invalid selection status.');
-  return { target: result.target, copied: result.copied === true, text: unb64(result.text), x: result.x, y: result.y };
+  return { target: result.target, copied: result.copied === true, excluded: result.excluded === true, text: unb64(result.text), x: result.x, y: result.y };
 }
 
 // Replaces the selection in `target` with `replacement`, only if the selection still equals
-// `expected` (re-copied and compared just before pasting).
+// `expected` (re-copied and compared just before pasting). Returns { verified }: false when the app
+// gives no way to see whether the text changed.
 export async function replaceSelectionInWindow({ target, expected, replacement }) {
   if (!Number.isSafeInteger(target) || target <= 0) throw new Error('The original text window is no longer available.');
   if (typeof expected !== 'string' || typeof replacement !== 'string') throw new Error('Nothing to replace.');
-  await request('replace-selection', target, ['', expected, replacement]);
+  const result = await request('replace-selection', target, ['', expected, replacement]);
+  return { verified: result.verified === true };
 }
 
 // Replaces the whole verified field (`runtimeId`, value exactly `expected`) with `replacement`.
@@ -133,7 +149,7 @@ export async function replaceSpansInWindow({ target, runtimeId, spans }) {
   }
   // Last to first, so applying one change never moves the text of the next.
   const payload = [...spans].reverse().map((span) => [span.before, span.original, span.after, span.replacement].join('\u0001')).join('\u0002');
-  const result = await request('replace-spans', target, [runtimeId, payload]);
+  const result = await request('replace-spans', target, [runtimeId, payload], REQUEST_TIMEOUT_MS + spans.length * 2_000);
   return { applied: result.applied, total: result.total, problem: unb64(result.problem) };
 }
 

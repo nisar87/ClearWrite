@@ -15,7 +15,8 @@ $references = @(
   ([Accessibility.IAccessible].Assembly.Location)
   $interop
 )
-Add-Type -Path @((Join-Path $PSScriptRoot 'editor-reader.cs'), (Join-Path $PSScriptRoot 'native-editor-reader.cs')) -ReferencedAssemblies $references
+. (Join-Path $PSScriptRoot 'native-types.ps1')
+Import-ClearWriteTypes 'native-editor-reader' @('editor-reader.cs', 'native-editor-reader.cs') $references
 if ($env:CLEARWRITE_READER_VALIDATE -eq '1') {
   if (-not [ClearWriteNativeEditorReader]::ValidateRuntime()) { throw 'Native UI Automation runtime unavailable.' }
   'ok'

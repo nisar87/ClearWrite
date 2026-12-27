@@ -14,20 +14,27 @@ Add-Type -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/editor-reader.
 $edit = [System.Windows.Automation.ControlType]::Edit
 $document = [System.Windows.Automation.ControlType]::Document
 $label = [System.Windows.Automation.ControlType]::Text
+$group = [System.Windows.Automation.ControlType]::Group
 $cases = @(
-  ,@($edit, $true, $false, $true)
-  ,@($document, $true, $false, $true)
-  ,@($document, $true, $true, $false)
-  ,@($document, $false, $false, $false)
-  ,@($label, $true, $false, $false)
-  ,@($edit, $true, [System.Windows.Automation.AutomationElement]::NotSupported, $false)
-  ,@($edit, $true, [System.Windows.Automation.TextPattern]::MixedAttributeValue, $false)
-  ,@($edit, $true, $null, $false)
+  ,@($edit, $true, $false, $true, $true)
+  ,@($document, $true, $false, $true, $true)
+  ,@($document, $true, $true, $true, $false)
+  ,@($document, $false, $false, $true, $false)
+  ,@($label, $true, $false, $true, $false)
+  ,@($edit, $true, [System.Windows.Automation.AutomationElement]::NotSupported, $true, $false)
+  ,@($edit, $true, [System.Windows.Automation.TextPattern]::MixedAttributeValue, $true, $false)
+  ,@($edit, $true, $null, $true, $false)
+  # A web editor without a role is a group; only the focused, writable one counts.
+  ,@($group, $true, $false, $true, $true)
+  ,@($group, $true, $false, $false, $false)
+  ,@($group, $true, $true, $true, $false)
+  ,@($group, $false, $false, $true, $false)
 )
 foreach ($case in $cases) {
-  $actual = [ClearWriteEditorReader]::CanReadTextRange($case[0], $case[1], $case[2])
-  if ($actual -ne $case[3]) { throw 'Editor safety policy failed.' }
+  $actual = [ClearWriteEditorReader]::CanReadTextRange($case[0], $case[1], $case[2], $case[3])
+  if ($actual -ne $case[4]) { throw 'Editor safety policy failed.' }
 }
+if (-not [ClearWriteEditorReader]::IsConsole('ConsoleWindowClass') -or [ClearWriteEditorReader]::IsConsole('Notepad')) { throw 'Console windows must never be read.' }
 foreach ($role in @(
   [System.Windows.Automation.ControlType]::Slider,
   [System.Windows.Automation.ControlType]::ProgressBar,
@@ -44,6 +51,8 @@ foreach ($role in @($edit, $document, [System.Windows.Automation.ControlType]::C
   if (-not [ClearWriteEditorReader]::CanReadValueRole($role)) { throw 'A genuine editor role was rejected.' }
   if ([ClearWriteEditorReader]::IsNonTextInteraction($role)) { throw 'A genuine editor was marked non-text.' }
 }
+if (-not [ClearWriteEditorReader]::IsFileNameBox('#32770', '1001')) { throw 'A save dialog file name was treated as writing.' }
+if ([ClearWriteEditorReader]::IsFileNameBox('OpusApp', '1001') -or [ClearWriteEditorReader]::IsFileNameBox('#32770', 'Body')) { throw 'A writing field was treated as a file name.' }
 # Hidden, test-owned HWNDs: no focus changes or other applications are involved.
 Add-Type -AssemblyName System.Windows.Forms
 $first = New-Object System.Windows.Forms.Form

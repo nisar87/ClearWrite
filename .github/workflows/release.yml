@@ -22,19 +22,26 @@ jobs:
     timeout-minutes: 60
     env:
       CLEARWRITE_DIST_WITHOUT_CHATGPT: '1'
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          # Installed packages run scripts here; they must not find a token that can publish.
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.12'
           cache: npm
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Reuse downloaded grammar models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: assets/models/*/
+          key: grammar-models-${{ hashFiles('assets/models/grammar-model.json', 'scripts/quantize-onnx-model.js') }}
 
       - name: Fetch the on-device grammar model (pinned, checksum-verified)
         run: npm run model:fetch
@@ -45,17 +52,27 @@ jobs:
           if (-not (Test-Path node_modules/electron/dist/electron.exe)) { node node_modules/electron/install.js }
           if (-not (Test-Path node_modules/electron/dist/electron.exe)) { throw 'Electron binary missing.' }
 
-      - name: Checks and tests
-        run: |
-          npm run check
-          npm test
-          npm run test:input
-          node scripts/benchmark-offline.js release
-          node scripts/benchmark-gate.js release
+      # One command per step: in a multi-line PowerShell step only the last exit code counts.
+      - name: Check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Input tests
+        run: npm run test:input
+
+      - name: Accuracy benchmark
+        run: node scripts/benchmark-offline.js release
+
+      - name: Accuracy gate
+        run: node scripts/benchmark-gate.js release
 
       - name: Choose the release version
         id: version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --limit 200 --json tagName --jq '.[].tagName' > published-tags.txt
           $version = node scripts/release-version.js published-tags.txt
@@ -83,6 +100,8 @@ jobs:
 
       - name: Publish the GitHub Release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = '${{ steps.version.outputs.version }}'
           $channel = if ($version.Contains('-')) { 'beta' } else { 'latest' }

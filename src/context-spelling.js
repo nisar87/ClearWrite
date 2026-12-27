@@ -43,6 +43,14 @@ export function createContextSpeller({ unigrams, bigrams }) {
       const w = String(word || '').toLowerCase();
       return (left ? lift(String(left).toLowerCase(), w) : 0) + (right ? lift(w, String(right).toLowerCase()) : 0);
     },
+    commonness(word) { return frequencies.get(String(word || '').toLowerCase()) || 0; },
+    // Whether `word` could be the beginning of a common word still being typed.
+    beginsWord(word) {
+      const start = String(word || '').toLowerCase();
+      if (start.length < 3) return true;
+      for (const [known, count] of frequencies) if (count > 1_000_000 && known.length > start.length && known.startsWith(start)) return true;
+      return false;
+    },
     knows(word) { return frequencies.has(String(word || '').toLowerCase()); },
     rank({ text, start, end, candidates }) {
       const points = [...text];
@@ -84,7 +92,10 @@ export function createContextSpeller({ unigrams, bigrams }) {
       const margin = best ? best.score - (scored[1]?.score ?? -Infinity) : 0;
       const contextual = best?.context >= 1;
       const baseline = selectSpellingCandidate({ text: word, start: 0, end: word.length, candidates: scored.map((entry) => entry.candidate) });
-      const selected = !offerOnly && canSelect && best && ((best.edits <= (contextual ? 2 : 1.5) && margin >= 0.75) || baseline === 0) ? 0 : -1;
+      // One small slip away, and every other word is clearly farther or far rarer ("wich").
+      const usage = (entry) => frequencies.get(entry.candidate) || 0;
+      const unmistakable = best?.edits <= 0.75 && scored.slice(1).every((entry) => entry.edits >= best.edits + 0.5 || (entry.edits >= best.edits && usage(best) >= 20 * usage(entry)));
+      const selected = !offerOnly && canSelect && best && ((best.edits <= (contextual ? 2 : 1.5) && margin >= 0.75) || baseline === 0 || unmistakable) ? 0 : -1;
       const restoreCase = (value) => candidates.find((candidate) => candidate.toLowerCase().replace(/’/g, "'") === value)
         || (/^[A-Z][a-z]+$/.test(original) ? value[0].toUpperCase() + value.slice(1) : value);
       if (selected < 0 && canSelect && candidates.length === 1 && /^[A-Za-z]+$/.test(candidates[0])) {

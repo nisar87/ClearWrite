@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('clearWrite', {
     ipcRenderer.on('app:open-updates', listener);
     return () => ipcRenderer.removeListener('app:open-updates', listener);
   },
+  onOpenPage: (callback) => {
+    const listener = (_event, page, tab) => callback(page, tab);
+    ipcRenderer.on('app:open-page', listener);
+    return () => ipcRenderer.removeListener('app:open-page', listener);
+  },
+  dismissWelcome: () => ipcRenderer.invoke('app:dismiss-welcome'),
+  deleteAllData: () => ipcRenderer.invoke('app:delete-data'),
   getState: () => ipcRenderer.invoke('app:get-state'),
   connect: () => ipcRenderer.invoke('app:connect'),
   cancelConnect: () => ipcRenderer.invoke('app:cancel-connect'),
@@ -58,9 +65,18 @@ contextBridge.exposeInMainWorld('clearWrite', {
     return () => ipcRenderer.removeListener('live:delta', listener);
   },
   underlineHover: (index) => ipcRenderer.invoke('underlines:hover', index),
+  inlineStatus: () => ipcRenderer.invoke('inline:status'),
   badgeClick: () => ipcRenderer.invoke('badge:click'),
-  cardApply: (index, option) => ipcRenderer.invoke('card:apply', index, option),
-  cardIgnore: (index) => ipcRenderer.invoke('card:ignore', index),
+  badgeHover: (inside) => ipcRenderer.invoke('badge:hover', inside),
+  cardFixAll: () => ipcRenderer.invoke('card:fix-all'),
+  cardUndo: () => ipcRenderer.invoke('card:undo'),
+  cardCopyAll: () => ipcRenderer.invoke('card:copy-all'),
+  cardTransform: (action) => ipcRenderer.invoke('card:transform', action),
+  cardPauseApp: () => ipcRenderer.invoke('card:pause-app'),
+  cardOpenSettings: (tab) => ipcRenderer.invoke('card:open-settings', tab),
+  setAppEnabled: (name, enabled) => ipcRenderer.invoke('app:set-app-enabled', name, enabled),
+  cardApply: (id, option) => ipcRenderer.invoke('card:apply', id, option),
+  cardIgnore: (id) => ipcRenderer.invoke('card:ignore', id),
   cardAddWord: (word) => ipcRenderer.invoke('card:add-word', word),
   cardOpenPanel: (index) => ipcRenderer.invoke('card:open-panel', index),
   cardClose: () => ipcRenderer.invoke('card:close'),

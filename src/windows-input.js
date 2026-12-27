@@ -13,14 +13,19 @@ const helperPath = fileURLToPath(new URL('./input-helper.ps1', import.meta.url))
 const STARTUP_TIMEOUT_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 12_000;
 
-let helper;
+// Fields read through UIA3 carry this prefix on their runtime id (see NativeSnapshot in
+// editor-reader.cs); only a helper built on UIA3 can find them again.
+const UIA3 = 'uia3:';
+
+// kind ('managed' or 'uia3') -> running helper. The second one starts when such a field needs it.
+const helpers = new Map();
 let nextId = 1;
 
 const b64 = (value) => (value ? Buffer.from(String(value), 'utf8').toString('base64') : '-');
 const unb64 = (value) => Buffer.from(String(value || ''), 'base64').toString('utf8');
 
-function startHelper() {
-  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'Bypass', '-File', helperPath], {
+function startHelper(kind) {
+  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'Bypass', '-File', helperPath, ...(kind === 'uia3' ? ['-Uia3'] : [])], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -51,7 +56,7 @@ function startHelper() {
     }
   });
   const fail = (error) => {
-    if (helper === state) helper = undefined;
+    if (helpers.get(kind) === state) helpers.delete(kind);
     state.rejectReady(error);
     for (const request of state.pending.values()) { clearTimeout(request.timer); request.reject(error); }
     state.pending.clear();
@@ -62,9 +67,15 @@ function startHelper() {
   return state;
 }
 
-async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOUT_MS) {
-  helper ??= startHelper();
-  const state = helper;
+function helperFor(kind) {
+  if (!helpers.has(kind)) helpers.set(kind, startHelper(kind));
+  return helpers.get(kind);
+}
+
+// `fields[0]` is the runtime id of the field the action is for, when it has one.
+async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOUT_MS, kind = String(fields[0] || '').startsWith(UIA3) ? 'uia3' : 'managed') {
+  const state = helperFor(kind);
+  if (kind === 'uia3' && fields.length) fields = [fields[0].slice(UIA3.length), ...fields.slice(1)];
   await state.ready;
   const id = nextId++;
   return new Promise((resolve, reject) => {
@@ -80,20 +91,19 @@ async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOU
 }
 
 export function warmWindowsInput() {
-  helper ??= startHelper();
-  return helper.ready;
+  return helperFor('managed').ready;
 }
 
 export function stopWindowsInput() {
-  const state = helper;
-  helper = undefined;
-  if (!state) return;
-  try { state.child.stdin.end(); } catch { /* already closed */ }
-  setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 3000).unref();
+  for (const state of helpers.values()) {
+    try { state.child.stdin.end(); } catch { /* already closed */ }
+    setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 3000).unref();
+  }
+  helpers.clear();
 }
 
-export async function validateWindowsInput() {
-  return (await request('validate')).ok === true;
+export async function validateWindowsInput(kind = 'managed') {
+  return (await request('validate', 0, [], REQUEST_TIMEOUT_MS, kind)).ok === true;
 }
 
 // Copies the current selection in the foreground app and restores the user's clipboard.

@@ -129,6 +129,23 @@ for (const field of ['plain', 'rich']) {
   });
 }
 
+// Browser engines misplace found text by one character per paragraph above it, and an editor
+// without a textbox role is easily missed. The caret must stay where the writer was.
+for (const [caret, place] of [[-1, 'end'], [1, 'middle']]) {
+  test(`web editor with paragraphs and a list: Fix all keeps the formatting and the caret (${place})`, async () => {
+    await startIn('document');
+    await ask({ action: 'html', field: 'document', caret, text: '<p>First line is fine.</p><p>I <b>recieve</b> teh <i>report</i> daily.</p><ul><li>She dont agree</li><li>We has two car</li></ul><p>Last line is ok.</p>' });
+    await widgetIs('issues', 'The widget never showed the mistakes');
+    await until(async () => (await status()).underlines === 5, 'Not every mistake was underlined');
+    await inPage('badge.html', `document.getElementById('badge').click()`);
+    assert.equal(await inPage('card.html', `window.clearWrite.cardFixAll().then(() => 'ok', (error) => error.message)`), 'ok');
+    await ask({ action: 'type', text: ' Typed next.' });
+    const html = (await ask({ action: 'read-html', field: 'document' })).text.replaceAll('&nbsp;', ' ');
+    const typed = (at) => (at === place ? ' Typed next.' : '');
+    assert.equal(html, `<p>First line is fine.</p><p>I <b>receive</b> the <i>report</i> daily.${typed('middle')}</p><ul><li>She doesn't agree</li><li>We have two cars</li></ul><p>Last line is ok.${typed('end')}</p>`);
+  });
+}
+
 test('a half-typed word is not called a mistake, a finished one is', async () => {
   await startIn('plain');
   await ask({ action: 'type', text: 'Please send me the documnt' });

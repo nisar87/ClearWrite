@@ -223,7 +223,8 @@ test('rich documents offer Apply fixes only for suggestions made of individual e
   const { supportsSpanApply } = await import('./monitor-session.js');
   const doc = { replaceSupported: false, reader: 'text', runtimeId: '42.7' };
   assert.equal(supportsSpanApply(doc), true);
-  assert.equal(supportsSpanApply({ ...doc, reader: 'uia3-value' }), false, 'UIA3 runtime ids cannot be matched by the helper');
+  assert.equal(supportsSpanApply({ ...doc, reader: 'uia3-value', runtimeId: 'uia3:42.7' }), true);
+  assert.equal(supportsSpanApply({ ...doc, reader: 'legacy' }), false, 'readers without a matching helper stay copy-only');
   assert.equal(supportsSpanApply({ ...doc, replaceSupported: true }), false);
   const edits = [{ original: 'Teh', suggestions: ['The'], edits: [{ start: 0, end: 3, text: 'The' }], choice: 0 }];
   const withEdits = monitorView(step(createMonitorSession(), { type: 'field', snapshot: field('d', 'Teh doc.', doc), edited: true }, { type: 'suggestion', revision: 1, suggestion: { text: 'The doc.', findings: edits } }));

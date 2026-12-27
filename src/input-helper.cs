@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
 // Long-running keyboard/clipboard helper for ClearWrite (started by input-helper.ps1).
 //
@@ -286,7 +287,7 @@ public static class ClearWriteInputHost {
       for (int step = 0; step < 4; step++) {
         var text = range.GetText(-1) ?? "";
         if (text.Length == 0 || (text[text.Length - 1] != '\r' && text[text.Length - 1] != '\n')) break;
-        if (range.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, System.Windows.Automation.Text.TextUnit.Character, -1) != -1) return false;
+        if (range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, -1) != -1) return false;
       }
       if (Normalize(range.GetText(-1)).TrimEnd('\n') != Normalize(expected).TrimEnd('\n') || Normalize(range.GetText(-1)).EndsWith("\n")) return false;
       range.Select();
@@ -425,9 +426,11 @@ public static class ClearWriteInputHost {
   // mode "field": the focused field must be `runtimeId` with value `expected`; it is selected whole.
   static string Replace(long id, string mode, IntPtr target, string runtimeId, string expected, string replacement) {
     FocusTarget(target, "The original app could not be focused. Nothing was replaced.");
+    Caret caret = null;
     if (mode == "field") {
       var problem = CheckFocusedField(runtimeId, expected);
       if (problem.Length > 0) throw new InvalidOperationException(problem);
+      caret = ReadCaret(runtimeId);
       if (!SelectAllFocused()) Chord(0x41);
       Wait(60);
     } else runtimeId = FocusedRuntimeId();
@@ -465,6 +468,7 @@ public static class ClearWriteInputHost {
       pendingDue = DateTime.UtcNow.AddMilliseconds(1200);
     } finally {
       if (!pasted && GetClipboardSequenceNumber() != before) { try { Restore(snapshot); } catch (Exception) { } }
+      if (!pasted) RestoreCaret(target, runtimeId, caret);
     }
     return "{\"id\":" + id + ",\"ok\":true}";
   }
@@ -475,12 +479,13 @@ public static class ClearWriteInputHost {
   // occurs exactly once in the document, the narrowed range reads back as `original`, and copying
   // the selected range yields `original`. Stops at the first span that cannot be verified.
   const int CaretTailLimit = 20000;
-  class Caret { public System.Windows.Automation.Text.TextPatternRange Range; public string After; }
+  class Caret { public TextPatternRange Range; public string After; }
 
-  static string TextAfter(TextPattern pattern, System.Windows.Automation.Text.TextPatternRange position) {
+  static string TextAfter(TextPattern pattern, TextPatternRange position) {
     var rest = pattern.DocumentRange.Clone();
-    rest.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, position, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
-    return rest.GetText(CaretTailLimit + 1);
+    rest.MoveEndpointByRange(TextPatternRangeEndpoint.Start, position, TextPatternRangeEndpoint.End);
+    // Browsers may turn a space beside a changed word into a no-break space.
+    return Normalize(rest.GetText(CaretTailLimit + 1)).Replace('\u00A0', ' ');
   }
 
   // Where the writer's caret is and the text after it; null when that cannot be read.
@@ -492,16 +497,52 @@ public static class ClearWriteInputHost {
       var selection = ((TextPattern)pattern).GetSelection();
       if (selection == null || selection.Length != 1) return null;
       var range = selection[0].Clone();
-      range.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, range, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
+      range.MoveEndpointByRange(TextPatternRangeEndpoint.Start, range, TextPatternRangeEndpoint.End);
       var after = TextAfter((TextPattern)pattern, range);
       return after.Length > CaretTailLimit ? null : new Caret { Range = range, After = after };
     } catch (Exception) { return null; }
   }
 
+  // Copying before the editor has taken over the new selection copies nothing and costs a retry.
+  static void WaitForSelection(TextPattern pattern, string expected) {
+    Wait(40);
+    for (int attempt = 0; attempt < 15; attempt++) {
+      try {
+        var selection = pattern.GetSelection();
+        if (selection != null && selection.Length == 1 && selection[0].GetText(-1) == expected) break;
+      } catch (Exception) { }
+      Wait(30);
+    }
+    Wait(20);
+  }
+
+  // A change after the caret alters the text that is expected there afterwards. A change to the
+  // word the caret is in leaves the caret at the end of that word.
+  static void NoteChange(Caret caret, string tail, string original, string replacement) {
+    if (caret == null || tail.Length >= caret.After.Length) return;
+    int start = caret.After.Length - tail.Length - original.Length;
+    caret.After = start < 0 ? tail : caret.After.Substring(0, start) + replacement + tail;
+  }
+
+  // Selects the empty range when the text after it is what the writer had, and checks that the
+  // editor really put its caret there.
+  static bool PlaceCaret(TextPattern pattern, TextPatternRange range, string after) {
+    try {
+      if ((range.GetText(1) ?? "").Length != 0 || TextAfter(pattern, range) != after) return false;
+      range.Select();
+      for (int attempt = 0; attempt < 10; attempt++) {
+        Wait(20);
+        var selection = pattern.GetSelection();
+        if (selection != null && selection.Length == 1 && (selection[0].GetText(1) ?? "").Length == 0 && TextAfter(pattern, selection[0]) == after) return true;
+      }
+    } catch (Exception) { }
+    return false;
+  }
+
   // Puts the caret back where the writer was, so typing goes on there. Word and Outlook move the
   // saved position along with the text; elsewhere it is counted back from the end. A position is
-  // used only when the text after it is exactly what it was; otherwise the caret stays after the
-  // last change.
+  // used only when the text after it is exactly what is expected; otherwise the caret stays after
+  // the last change.
   static void RestoreCaret(IntPtr target, string runtimeId, Caret caret) {
     if (caret == null || GetForegroundWindow() != target) return;
     try {
@@ -509,18 +550,75 @@ public static class ClearWriteInputHost {
       var focused = FindEditor(runtimeId);
       if (focused == null || !focused.TryGetCurrentPattern(TextPattern.Pattern, out found)) return;
       var pattern = (TextPattern)found;
-      try {
-        if (caret.Range.GetText(1).Length == 0 && TextAfter(pattern, caret.Range) == caret.After) { caret.Range.Select(); return; }
-      } catch (Exception) { }
       var counted = pattern.DocumentRange.Clone();
-      counted.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, counted, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
-      var characters = Normalize(caret.After).Length;
-      if (characters > 0) {
-        if (counted.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, System.Windows.Automation.Text.TextUnit.Character, -characters) != -characters) return;
-        counted.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, counted, System.Windows.Automation.Text.TextPatternRangeEndpoint.Start);
+      counted.MoveEndpointByRange(TextPatternRangeEndpoint.Start, counted, TextPatternRangeEndpoint.End);
+      // At the very end the saved position comes last: browsers lose the caret when it is reused.
+      if (caret.After.Length == 0) { if (!PlaceCaret(pattern, counted, "")) PlaceCaret(pattern, caret.Range, ""); return; }
+      if (PlaceCaret(pattern, caret.Range, caret.After)) return;
+      for (int attempt = 0; attempt < 6; attempt++) {
+        int off = TextAfter(pattern, counted).Length - caret.After.Length;
+        if (off == 0) break;
+        if (counted.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, off) == 0) return;
+        counted.MoveEndpointByRange(TextPatternRangeEndpoint.End, counted, TextPatternRangeEndpoint.Start);
       }
-      if (TextAfter(pattern, counted) == caret.After) counted.Select();
+      PlaceCaret(pattern, counted, caret.After);
     } catch (Exception) { }
+  }
+
+  const int LocateLimit = 50000;
+
+  // The range that reads exactly `original` where before+original+after occurs once in the
+  // document; null (with a reason) when that cannot be proved.
+  static TextPatternRange Locate(TextPatternRange document, string before, string original, string after, out string problem) {
+    problem = "";
+    var needle = before + original + after;
+    var found = document.FindText(needle, false, false);
+    if (found != null && found.GetText(-1) == needle) {
+      var rest = document.Clone();
+      rest.MoveEndpointByRange(TextPatternRangeEndpoint.Start, found, TextPatternRangeEndpoint.End);
+      if (rest.FindText(needle, false, false) != null) { problem = "A change could not be located unambiguously."; return null; }
+      var narrowed = found.Clone();
+      if ((before.Length == 0 || narrowed.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, before.Length) == before.Length)
+        && (after.Length == 0 || narrowed.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, -after.Length) == -after.Length)
+        && narrowed.GetText(-1) == original) return narrowed;
+    }
+    return LocateByPosition(document, found, before, original, after, out problem);
+  }
+
+  // Chrome, Edge and apps built on them (Teams, WhatsApp) return a range from FindText that is off
+  // by one character for every paragraph above it. The place is then worked out from the
+  // document's own text, and used only when everything before it and the words themselves match.
+  static TextPatternRange LocateByPosition(TextPatternRange document, TextPatternRange near, string before, string original, string after, out string problem) {
+    var full = document.GetText(LocateLimit + 1) ?? "";
+    if (full.Length > LocateLimit) { problem = "A change could not be located exactly."; return null; }
+    var needle = before + original + after;
+    int at = full.IndexOf(needle, StringComparison.Ordinal);
+    if (at < 0) { problem = "The text around a change is no longer the same."; return null; }
+    if (full.IndexOf(needle, at + 1, StringComparison.Ordinal) >= 0) { problem = "A change could not be located unambiguously."; return null; }
+    problem = "A change could not be located exactly.";
+    int start = at + before.Length;
+    var range = (near ?? document).Clone();
+    range.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
+    for (int attempt = 0; attempt < 6; attempt++) {
+      int off = start - TextBefore(document, range).Length;
+      if (off == 0) break;
+      if (range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, off) == 0) return null;
+      range.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
+    }
+    for (int attempt = 0; attempt < 6; attempt++) {
+      int off = original.Length - (range.GetText(-1) ?? "").Length;
+      if (off == 0) break;
+      if (range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, off) == 0) return null;
+    }
+    if (range.GetText(-1) != original || TextBefore(document, range) != full.Substring(0, start)) return null;
+    problem = "";
+    return range;
+  }
+
+  static string TextBefore(TextPatternRange document, TextPatternRange position) {
+    var head = document.Clone();
+    head.MoveEndpointByRange(TextPatternRangeEndpoint.End, position, TextPatternRangeEndpoint.Start);
+    return head.GetText(-1) ?? "";
   }
 
   static string ReplaceSpans(long id, IntPtr target, string runtimeId, string payload) {
@@ -533,6 +631,7 @@ public static class ClearWriteInputHost {
     // copied in between, that is what gets put back.
     Snapshot snapshot = null;
     uint owned = 0;
+    bool selected = false;
     try {
     foreach (var raw in spans) {
       var parts = raw.Split('\u0001');
@@ -542,45 +641,51 @@ public static class ClearWriteInputHost {
       if (focused == null) { problem = "The focused text field changed."; break; }
       object pattern;
       if (!focused.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) { problem = "This editor does not support changing single words. Use Copy instead."; break; }
-      var document = ((TextPattern)pattern).DocumentRange;
-      var needle = before + original + after;
-      var found = document.FindText(needle, false, false);
-      if (found == null) { problem = "The text around a change is no longer the same."; break; }
-      var rest = document.Clone();
-      rest.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, found, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
-      if (rest.FindText(needle, false, false) != null) { problem = "A change could not be located unambiguously."; break; }
-      if (before.Length > 0 && found.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, System.Windows.Automation.Text.TextUnit.Character, before.Length) != before.Length) { problem = "A change could not be located exactly."; break; }
-      if (after.Length > 0 && found.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, System.Windows.Automation.Text.TextUnit.Character, -after.Length) != -after.Length) { problem = "A change could not be located exactly."; break; }
-      if (found.GetText(-1) != original) { problem = "A change could not be located exactly."; break; }
-      found.Select();
-      Wait(60);
-      if (snapshot == null || GetClipboardSequenceNumber() != owned) snapshot = TakeSnapshot();
-      var copiedBefore = GetClipboardSequenceNumber();
-      owned = copiedBefore;
-        Chord(0x43);
-        bool copied = WaitForClipboard(copiedBefore, 900);
-        owned = GetClipboardSequenceNumber();
-        if (!copied || !SameSelection(ReadText(), original)) { problem = "The selected text did not match the change."; break; }
-        WriteText(replacement);
-        owned = GetClipboardSequenceNumber();
+      // An editor can still be redrawing after the previous change, so its selection may lag behind.
+      // Selecting and copying change nothing, so they are tried again before giving up.
+      var tail = "";
+      bool matched = false;
+      for (int attempt = 0; attempt < 3 && !matched; attempt++) {
+        if (attempt > 0) Wait(200 * attempt);
         if (GetForegroundWindow() != target || FindEditor(runtimeId) == null) { problem = "The original field is no longer active."; break; }
-        Chord(0x56);
-        // Wait until the editor shows the replacement (it has read the clipboard) before the
-        // next span or restoring the user's clipboard; give up waiting after 1.5 s.
-        var expectedNow = before + replacement + after;
-        var started = Environment.TickCount;
-        bool visible = false;
-        while (unchecked(Environment.TickCount - started) < 1500) {
-          Wait(40);
-          try { if (((TextPattern)pattern).DocumentRange.FindText(expectedNow, false, false) != null) { visible = true; break; } } catch (Exception) { }
-        }
-        if (!visible) Wait(300);
-        applied++;
+        var found = Locate(((TextPattern)pattern).DocumentRange, before, original, after, out problem);
+        if (found == null) continue;
+        tail = caret == null ? "" : TextAfter((TextPattern)pattern, found);
+        found.Select();
+        selected = true;
+        WaitForSelection((TextPattern)pattern, original);
+        if (snapshot == null || GetClipboardSequenceNumber() != owned) snapshot = TakeSnapshot();
+        var copiedBefore = GetClipboardSequenceNumber();
+        owned = copiedBefore;
+        Chord(0x43);
+        bool copied = WaitForClipboard(copiedBefore, attempt == 0 ? 450 : 900);
+        owned = GetClipboardSequenceNumber();
+        matched = copied && SameSelection(ReadText(), original);
+        if (!matched) problem = "The selected text did not match the change.";
+      }
+      if (!matched) break;
+      problem = "";
+      WriteText(replacement);
+      owned = GetClipboardSequenceNumber();
+      if (GetForegroundWindow() != target || FindEditor(runtimeId) == null) { problem = "The original field is no longer active."; break; }
+      Chord(0x56);
+      // Wait until the editor shows the replacement (it has read the clipboard) before the
+      // next span or restoring the user's clipboard; give up waiting after 1.5 s.
+      var expectedNow = before + replacement + after;
+      var started = Environment.TickCount;
+      bool visible = false;
+      while (unchecked(Environment.TickCount - started) < 1500) {
+        Wait(40);
+        try { if (((TextPattern)pattern).DocumentRange.FindText(expectedNow, false, false) != null) { visible = true; break; } } catch (Exception) { }
+      }
+      if (!visible) Wait(300);
+      NoteChange(caret, tail, original, replacement);
+      applied++;
     }
     } finally {
       if (snapshot != null && GetClipboardSequenceNumber() == owned) { try { Restore(snapshot); } catch (Exception) { } }
     }
-    if (applied > 0) RestoreCaret(target, runtimeId, caret);
+    if (selected) RestoreCaret(target, runtimeId, caret);
     return "{\"id\":" + id + ",\"ok\":true,\"applied\":" + applied + ",\"total\":" + spans.Length + ",\"problem\":\"" + B64(problem) + "\"}";
   }
 
@@ -605,23 +710,15 @@ public static class ClearWriteInputHost {
       var parts = spans[index].Split('\u0001');
       if (text != null && parts.Length == 3 && parts[1].Length > 0) {
         try {
-          var document = text.DocumentRange;
-          var needle = parts[0] + parts[1] + parts[2];
-          var found = document.FindText(needle, false, false);
+          string unplaced;
+          var found = Locate(text.DocumentRange, parts[0], parts[1], parts[2], out unplaced);
           if (found != null) {
-            var rest = document.Clone();
-            rest.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, found, System.Windows.Automation.Text.TextPatternRangeEndpoint.End);
-            bool unique = rest.FindText(needle, false, false) == null;
-            bool narrowed = (parts[0].Length == 0 || found.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, System.Windows.Automation.Text.TextUnit.Character, parts[0].Length) == parts[0].Length)
-              && (parts[2].Length == 0 || found.MoveEndpointByUnit(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, System.Windows.Automation.Text.TextUnit.Character, -parts[2].Length) == -parts[2].Length);
-            if (unique && narrowed && found.GetText(-1) == parts[1]) {
-              bool first = true;
-              foreach (var rect in found.GetBoundingRectangles()) {
-                if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) continue;
-                if (!first) result.Append(',');
-                first = false;
-                result.Append("[" + (int)Math.Round(rect.X) + "," + (int)Math.Round(rect.Y) + "," + (int)Math.Round(rect.Width) + "," + (int)Math.Round(rect.Height) + "]");
-              }
+            bool first = true;
+            foreach (var rect in found.GetBoundingRectangles()) {
+              if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) continue;
+              if (!first) result.Append(',');
+              first = false;
+              result.Append("[" + (int)Math.Round(rect.X) + "," + (int)Math.Round(rect.Y) + "," + (int)Math.Round(rect.Width) + "," + (int)Math.Round(rect.Height) + "]");
             }
           }
         } catch (Exception) { }

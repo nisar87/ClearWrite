@@ -4,9 +4,11 @@ import { carryFindings } from './review-flow.js';
 
 // Rich editors (TextPattern documents) cannot be replaced as a whole, but individual chosen
 // fixes can be applied in place (see spansForEdits and the helper's replace-spans action).
-// Only managed-UIA readers have a runtime id the helper can match.
+// Each reader's runtime ids are matched by the helper built on the same client (windows-input.js).
+export const SPAN_READERS = ['text', 'value', 'uia3-value'];
+
 export function supportsSpanApply(snapshot) {
-  return Boolean(snapshot && !snapshot.replaceSupported && snapshot.runtimeId && ['text', 'value'].includes(snapshot.reader));
+  return Boolean(snapshot && !snapshot.replaceSupported && snapshot.runtimeId && SPAN_READERS.includes(snapshot.reader));
 }
 
 // Content state for the active writing field. Visibility lives in panel-lifecycle.js.

@@ -43,11 +43,21 @@ export function isBrowserAddressField(snapshot) {
   return /address(?:\s+and\s+search)?[\s_-]*bar|omnibox|url[\s_-]*bar|web\s+address/i.test(fieldLabel);
 }
 
+// The "File name" box of a save dialog holds a name, not writing. Windows' own dialogs are
+// recognised in any language by IsFileNameBox in editor-reader.cs.
+export function isFileNameField(snapshot) {
+  return /^file\s*name\s*:?$/i.test(String(snapshot?.controlName || '').trim());
+}
+
+// A web editor without a textbox role (Quill, for example) is a group. The reader reports one
+// only when it is focused and its text is writable (CanReadTextRange in editor-reader.cs).
+const isRolelessEditor = (snapshot) => snapshot.controlType === 'ControlType.Group' && snapshot.reader === 'text';
+
 export function isEligibleMonitorField(snapshot) {
   return snapshot?.active === true && snapshot.editable === true && snapshot.readOnly === false &&
-    (!snapshot.controlType || EDITOR_CONTROL_TYPES.has(snapshot.controlType)) &&
+    (!snapshot.controlType || EDITOR_CONTROL_TYPES.has(snapshot.controlType) || isRolelessEditor(snapshot)) &&
     typeof snapshot.text === 'string' && snapshot.text.length <= MAX_LIVE_DRAFT_LENGTH &&
-    !isBrowserAddressField(snapshot);
+    !isBrowserAddressField(snapshot) && !isFileNameField(snapshot);
 }
 
 // "I went home.Then I slept": two sentences without a space, not a web address.

@@ -9,6 +9,7 @@
 import path from 'node:path';
 import * as placement from './inline-popups.js';
 import { underlineLayout } from './finding-edits.js';
+import { SPAN_READERS } from './monitor-session.js';
 
 const BADGE_SIZE = 30;
 const CARD_WIDTH = 320;
@@ -91,7 +92,7 @@ export function createInlineUi({ root, BrowserWindow, screen, context, measure, 
     const current = context();
     if (!current || !current.showUnderlines || current.transient) return null;
     const { snapshot, findings } = current;
-    if (!snapshot?.runtimeId || !['value', 'text'].includes(snapshot.reader) || !findings.length) return null;
+    if (!snapshot?.runtimeId || !SPAN_READERS.includes(snapshot.reader) || !findings.length) return null;
     const locators = current.locators();
     if (!locators.length) return null;
     return { snapshot, findings, locators, identify: current.identify, app: current.appName, key: `${current.revision}|${findings.map((finding) => `${finding.start}${finding.ignored ? 'i' : ''}`).join(',')}` };

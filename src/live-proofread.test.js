@@ -39,6 +39,19 @@ test('editable browser document fields activate immediately on focus', () => {
   assert.equal(isEligibleMonitorField({ ...editor, controlName: 'Address and search bar' }), false);
 });
 
+test('the file name box of a save dialog is not writing', () => {
+  const box = { active: true, editable: true, readOnly: false, text: 'Teh report for tomorow', processName: 'winword', controlType: 'ControlType.Edit' };
+  for (const controlName of ['File name:', 'File Name', 'file name']) assert.equal(isEligibleMonitorField({ ...box, controlName }), false, controlName);
+  for (const controlName of ['Message', 'Describe the file name rules', '']) assert.equal(isEligibleMonitorField({ ...box, controlName }), true, controlName);
+});
+
+test('a web editor without a role counts only when its writable text was read', () => {
+  const editor = { active: true, editable: true, readOnly: false, text: 'An existing draft in a web editor.', processName: 'chrome', controlType: 'ControlType.Group', reader: 'text' };
+  assert.equal(isEligibleMonitorField(editor), true);
+  assert.equal(isEligibleMonitorField({ ...editor, reader: 'value' }), false);
+  assert.equal(isEligibleMonitorField({ ...editor, readOnly: true }), false);
+});
+
 test('changing playback and other widget values never qualifies as writing', () => {
   const snapshot = { active: true, changed: true, editable: true, readOnly: false, processName: 'chrome', text: '1 minute 23 seconds of 10 minutes' };
   for (const type of ['Slider', 'ProgressBar', 'ScrollBar', 'Spinner', 'Button', 'CheckBox', 'Hyperlink', 'Custom']) {

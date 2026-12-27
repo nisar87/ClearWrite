@@ -7,7 +7,7 @@ import { carryFindings, findingId, isSafe, keepDecisions, mergeEarlier, safeFind
 import { listGeminiModels, streamGemini } from './gemini.js';
 import { MAX_LIVE_DRAFT_LENGTH, prepareLiveDraft, isReadyForLiveProofread, hasProofreadableProse, isUserEditSnapshot, isEligibleMonitorField, isBrowserAddressField, protectUrls, restoreUrls, appendContinuation, preserveOuterWhitespace, matchLineEndings, isSafeCorrection } from './live-proofread.js';
 import { DEFAULT_EXCLUDED_PROCESSES, isMonitoringActive, isRemoteSessionApp, isProcessAllowed, appLabel, seenAppList, monitoringPauseDeadline, normalizeProcessNames } from './monitoring.js';
-import { AI_REVIEW_TIMEOUT_MS, LIVE_ACTIONS, MANUAL_ACTIONS, AI_EXTRA_PAUSE_MS, REVIEW_DEBOUNCE_MS, SETTLED_MS, createDebouncer, createMonitorSession, createReviewCache, isCurrentRevision, monitorView, supportsSpanApply, transitionMonitorSession } from './monitor-session.js';
+import { SPAN_READERS, AI_REVIEW_TIMEOUT_MS, LIVE_ACTIONS, MANUAL_ACTIONS, AI_EXTRA_PAUSE_MS, REVIEW_DEBOUNCE_MS, SETTLED_MS, createDebouncer, createMonitorSession, createReviewCache, isCurrentRevision, monitorView, supportsSpanApply, transitionMonitorSession } from './monitor-session.js';
 import { createPanelLifecycle, needsTopmostRepair, panelWindowOps, PINNED_TOPMOST_LEVEL, reducePanel } from './panel-lifecycle.js';
 import { PANEL_DEFAULT_HEIGHT, PANEL_DEFAULT_WIDTH, PANEL_MIN_HEIGHT, PANEL_MIN_WIDTH, boundsFromPlacement, displayForRect, migratePanelPreferences, placementFromBounds, resolvePanelBounds } from './panel-position.js';
 import { createShortcutRegistrar } from './shortcut.js';
@@ -1415,7 +1415,7 @@ async function applyFindings(text, findings) {
   const snapshot = monitorSession.snapshot;
   const composed = composeText(text, findings);
   if (composed === text) return;
-  if (snapshot?.runtimeId && ['text', 'value'].includes(snapshot.reader)) {
+  if (snapshot?.runtimeId && SPAN_READERS.includes(snapshot.reader)) {
     try { await applySpans(text, findings); return; }
     catch (error) {
       // Nothing changed in the field, so replacing the whole (verified) field text is still safe.

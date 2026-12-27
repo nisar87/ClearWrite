@@ -11,7 +11,7 @@ function setup(t) {
   class FakeWindow {
     constructor(options) {
       this.visible = false; this.sent = []; this.bounds = { x: 0, y: 0, width: options.width, height: options.height };
-      this.webContents = { isLoading: () => false, once() {}, send: (channel, payload) => this.sent.push(payload) };
+      this.webContents = { on() {}, isLoading: () => false, once() {}, send: (channel, payload) => this.sent.push(payload) };
       windows.push(this);
     }
     setAlwaysOnTop() {} setIgnoreMouseEvents() {} destroy() {} isDestroyed() { return false; }

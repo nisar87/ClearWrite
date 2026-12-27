@@ -94,3 +94,15 @@ test('plain AI corrections are safe for Fix all, risky ones ask first', async ()
   const risky = reviewAiCorrection('We need 15 chairs today', 'We need 50 chairs today').findings;
   assert.ok(risky.every((finding) => finding.confidence === 'review'));
 });
+
+test('an answer that drops a whole clause is never a safe change', () => {
+  const original = 'Please ask the team to send the remaining files before we meet.';
+  const { findings } = reviewAiCorrection(original, 'Please ask');
+  assert.ok(findings.length);
+  assert.ok(findings.every((finding) => finding.choice === -1), 'the writer has to choose it');
+  assert.equal(composeText(original, findings), original);
+});
+
+test('line and paragraph breaks are layout, not mistakes', () => {
+  assert.deepEqual(aiFindings('Dear team,\rI has read it.', 'Dear team,\nI have read it.').map((finding) => finding.edits[0].text), ['have']);
+});

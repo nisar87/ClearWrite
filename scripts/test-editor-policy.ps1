@@ -34,6 +34,7 @@ foreach ($case in $cases) {
   $actual = [ClearWriteEditorReader]::CanReadTextRange($case[0], $case[1], $case[2], $case[3])
   if ($actual -ne $case[4]) { throw 'Editor safety policy failed.' }
 }
+if (-not [ClearWriteEditorReader]::IsConsole('ConsoleWindowClass') -or [ClearWriteEditorReader]::IsConsole('Notepad')) { throw 'Console windows must never be read.' }
 foreach ($role in @(
   [System.Windows.Automation.ControlType]::Slider,
   [System.Windows.Automation.ControlType]::ProgressBar,

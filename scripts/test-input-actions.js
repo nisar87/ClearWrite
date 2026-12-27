@@ -100,6 +100,14 @@ test('capture returns the selection and restores the previous clipboard', async 
   assert.equal(await clipText(), 'user clipboard');
 });
 
+test('the shortcut copies nothing in an excluded app', async () => {
+  await reset(0, 6);
+  await command(`setclip ${b64('user clipboard')}`);
+  const result = await captureSelection({ excludedApps: ['notepad', 'powershell'] });
+  assert.deepEqual([result.excluded, result.copied, result.text], [true, false, '']);
+  assert.equal(await clipText(), 'user clipboard');
+});
+
 test('capture with nothing selected reports it and leaves the clipboard alone', async () => {
   await reset(4, 0);
   await command(`setclip ${b64('user clipboard')}`);

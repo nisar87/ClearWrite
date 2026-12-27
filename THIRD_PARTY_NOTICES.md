@@ -21,7 +21,7 @@ ClearWrite's own source code is licensed under the MIT License (see `LICENSE`). 
 
 - License: MIT. Full text in `node_modules/electron/LICENSE`
 - Source: https://github.com/electron/electron
-- Electron bundles Chromium and other components under their own licenses, listed in `node_modules/electron/dist/LICENSES.chromium.html`.
+- Electron bundles Chromium and other components under their own licenses, listed in `LICENSES.chromium.html` next to `ClearWrite.exe` (`node_modules/electron/dist/LICENSES.chromium.html` in a source checkout).
 
 ## Offline spelling candidates and statistical context
 
@@ -40,14 +40,14 @@ Pinned revisions and the SHA-256 of every file are in `assets/models/grammar-mod
 - `gector-bert-en` ([proofbird/gector-bert-en](https://huggingface.co/proofbird/gector-bert-en)): Proofbird GECToR grammar model, (c) 2026 Patrick Andrew Hartnett, Apache License 2.0, based on `google-bert/bert-base-cased` (Apache License 2.0). Its `LICENSE` and `NOTICE` are kept next to the model. `assets/offline/verb-forms.json.gz` is derived from the verb form table supplied with this model (reduced to one row per verb and compressed) and is covered by the same license.
 - `deepquill-gector` ([deepquillapp/gector-grammar](https://huggingface.co/deepquillapp/gector-grammar)): DeepQuill GECToR model, Apache License 2.0, based on `FacebookAI/roberta-base` (MIT). Its authors state that it was trained on Google's C4_200M synthetic corrections (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/) and public-domain fiction. Its attribution file (`README.md`) is kept next to the model.
 - Modifications by ClearWrite: the weights of both models are converted to 8-bit integers by `scripts/quantize-onnx-model.js`. No endorsement by the authors is implied.
-- Runtime: ONNX Runtime (`onnxruntime-node`, MIT, Microsoft Corporation). License text is installed with the package.
+- Runtime: ONNX Runtime (`onnxruntime-node`, MIT, Microsoft Corporation). License text: `assets/licenses/MIT-COMPONENTS.txt`. Components inside it are listed in its [ThirdPartyNotices](https://github.com/microsoft/onnxruntime/blob/v1.21.0/ThirdPartyNotices.txt). The models run on the CPU; the installer leaves out DirectML.
 - Use in ClearWrite: the models propose small edits per word. `src/model-filter.js` decides which may be shown and which are safe for "Fix all".
 
 ## Other npm dependencies
 
 `electron-updater` 6.8.11 (MIT), from electron-userland/electron-builder,
 provides Windows NSIS update discovery, checksum-verified downloads and explicit
-installation. Its runtime dependency licenses are retained in the package.
+installation. Its runtime dependency licenses are retained in the package; the text for `lazy-val` (MIT) is in `assets/licenses/MIT-COMPONENTS.txt`.
 
 Other packages pulled in by Electron and Harper (for example `fflate`, `@electron/get`, `semver`, `debug`) are listed with their licenses in `package-lock.json` and keep their license files in `node_modules/`.
 

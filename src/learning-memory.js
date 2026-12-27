@@ -5,9 +5,8 @@
 //   - a suggestion the writer has ignored at least twice (more than accepted) is shown as ignored.
 // Learning uses only the writer's own decisions, never provider output as training data. The
 // file lives next to the personal dictionary; it is never uploaded or written to logs.
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { createUserFile, loadProblem } from './user-file.js';
 
 export const LEARNING_FILE = 'learned-corrections.json';
 export const MAX_PATTERNS = 1000;
@@ -130,26 +129,14 @@ export function parseLearningFile(contents) {
 export function createLearningMemory(directory) {
   const file = path.join(directory, LEARNING_FILE);
   let patterns = [];
-  let writes = Promise.resolve();
-  const persist = () => {
-    writes = writes.catch(() => {}).then(async () => {
-      await mkdir(directory, { recursive: true });
-      const temporary = `${file}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temporary, JSON.stringify({ version: 1, patterns }, null, 2), { flag: 'wx' });
-        await rename(temporary, file);
-      } finally { await unlink(temporary).catch(() => {}); }
-    });
-    return writes;
-  };
+  const stored = createUserFile(file);
+  const persist = () => stored.save(() => JSON.stringify({ version: 1, patterns }, null, 2));
   return {
     file,
     async load() {
-      try { patterns = parseLearningFile(await readFile(file, 'utf8')); }
-      catch (error) {
-        if (error.code !== 'ENOENT') throw new Error('Learned corrections could not be read; the file was left unchanged.');
-        patterns = [];
-      }
+      const { value, problem } = await stored.load(parseLearningFile);
+      patterns = value || [];
+      if (problem) throw new Error(loadProblem('The list of learned corrections', problem));
       return this.list();
     },
     patterns: () => patterns,

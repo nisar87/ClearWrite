@@ -288,7 +288,7 @@ function render(state) {
 function flash(message) {
   clearTimeout(flashTimer);
   $('status-line').textContent = message;
-  flashTimer = setTimeout(() => { flashTimer = undefined; $('status-line').textContent = latest?.statusLine || ''; }, 1600);
+  flashTimer = setTimeout(() => { flashTimer = undefined; $('status-line').textContent = latest?.statusLine || ''; }, Math.max(1600, message.length * 70));
 }
 
 async function run(action, button) {

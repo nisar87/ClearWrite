@@ -20,6 +20,7 @@ const MAX_POPUP_HEIGHT = 460;
 // often in editors that answer slowly.
 const FAST_REFRESH_MS = 250;
 const SLOW_REFRESH_MS = 900;
+const SLOWEST_REFRESH_MS = 10_000;
 const SLOW_MEASURE_MS = 60;
 // Focus briefly reads as "no field" while apps redraw; the interface waits this long before
 // hiding so it does not blink.
@@ -66,6 +67,8 @@ export function createInlineUi({ root, BrowserWindow, screen, context, measure, 
       webPreferences: { preload: path.join(root, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, spellcheck: false, backgroundThrottling: false },
     });
     win.setAlwaysOnTop(true, 'pop-up-menu');
+    // A crashed window stays blank for good; without it the next update opens a new one.
+    win.webContents.on('render-process-gone', () => { log(`${file} stopped; it will be reopened`); if (!win.isDestroyed()) win.destroy(); });
     void win.loadFile(path.join(root, `../public/${file}`));
     return win;
   }
@@ -107,7 +110,9 @@ export function createInlineUi({ root, BrowserWindow, screen, context, measure, 
     const started = performance.now();
     try {
       const bounds = await measure({ target: target.snapshot.target, runtimeId: target.snapshot.runtimeId, spans: target.locators });
-      refreshDelay = performance.now() - started > SLOW_MEASURE_MS ? SLOW_REFRESH_MS : FAST_REFRESH_MS;
+      // An editor that needs a second to answer is asked at most a fifth of the time.
+      const took = performance.now() - started;
+      refreshDelay = took > SLOW_MEASURE_MS ? Math.min(SLOWEST_REFRESH_MS, Math.max(SLOW_REFRESH_MS, 4 * took)) : FAST_REFRESH_MS;
       // The text or its fixes may have changed while measuring.
       if (underlineTarget()?.key !== target.key) { measureAgain = true; return; }
       items = target.locators.map((locator, position) => ({
@@ -130,6 +135,7 @@ export function createInlineUi({ root, BrowserWindow, screen, context, measure, 
       send(overlay, 'underlines:state', { items: layout.items });
       if (!overlay.isVisible()) { clickThrough(); overlay.showInactive(); }
     } catch {
+      refreshDelay = Math.min(SLOWEST_REFRESH_MS, Math.max(SLOW_REFRESH_MS, 2 * refreshDelay));
       hideOverlay();
     } finally {
       measuring = false;

@@ -19,12 +19,13 @@ import { createWritingStats } from './writing-stats.js';
 import { clarityHints } from './clarity-hints.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureSelection, replaceFieldInWindow, replaceSelectionInWindow, replaceSpansInWindow, stopWindowsInput, warmWindowsInput, wordBoundsInWindow } from './windows-input.js';
 import { reviewAiCorrection, rewriteWarning } from './ai-changes.js';
 import { correctByParagraph, createParagraphCache, linesOf } from './paragraph-review.js';
+import { createUserFile, loadProblem, stopSavingUserFiles } from './user-file.js';
 import { chooseOption, chosenEdits, composeText, hasEdits, spansForEdits, underlineLocators, mapFindingsFromProtected, offsetFindings, splitForChecking, unresolvedCount } from './finding-edits.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -37,6 +38,10 @@ const defaultExcludedApps = DEFAULT_EXCLUDED_PROCESSES;
 const MANUAL_REQUEST_TIMEOUT_MS = 60_000;
 // Diagnostic log. Never pass captured text, prompts, or secrets to this function.
 function startup(message) { void appendFile(startupLog, `${new Date().toISOString()} ${message}\n`).catch(() => {}); }
+// Keeps the log from growing for ever: at 1 MB it starts again, with the previous one kept.
+async function trimStartupLog() {
+  try { if ((await stat(startupLog)).size > 1024 * 1024) await rename(startupLog, `${startupLog}.old`); } catch { /* no log yet */ }
+}
 // What failed and where, never the message: it could quote the writer's text.
 const errorPlace = (error) => `${error?.name || 'Error'} at ${/([\w.-]+\.c?js:\d+)/.exec(error?.stack?.split('\n').find((line) => /^\s+at /.test(line)) || '')?.[1] || 'unknown'}`;
 process.on('unhandledRejection', (error) => startup(`unhandled failure (${errorPlace(error)})`));
@@ -99,7 +104,7 @@ let chatgptModels = [];
 let selectedModels = { chatgpt: '', gemini: '' };
 const shortcuts = createShortcutRegistrar(globalShortcut, () => void begin());
 let state = {
-  provider: 'chatgpt',
+  provider: 'gemini',
   session: { status: 'disconnected', sharing: false },
   models: [],
   selectedModel: '',
@@ -116,7 +121,7 @@ let state = {
   allowedApps: [],
   restrictToAllowedApps: false,
   lastFocusedApp: '',
-  monitorStatus: 'Monitoring paused',
+  monitorStatus: 'Checking is off',
   panelPinned: true,
   // 'offline' (default): on-device checking only, no provider requests. 'ai': user opted in.
   proofreadingMode: 'offline',
@@ -132,6 +137,8 @@ let state = {
   suggestionStyle: 'inline',
   // 'system' follows Windows; every ClearWrite window reads it through prefers-color-scheme.
   theme: 'system',
+  // The first-steps card on Home, until checking has been turned on once or it is closed.
+  welcome: true,
   // Apps ClearWrite has met a text field in: [{ name, label, enabled }].
   seenApps: [],
   dictionaryWords: [],
@@ -178,6 +185,8 @@ async function initChatGPT() {
   const siwc = await chatgptModule;
   if (!siwc?.createChatGPT) {
     state.chatgptAvailable = false;
+    // An earlier choice (or default) of ChatGPT could never work in this copy.
+    state.provider = 'gemini';
     state.session = { status: 'unavailable', sharing: false };
     startup('ChatGPT DevKit not installed; ChatGPT provider unavailable (Offline only and Gemini still work)');
     return;
@@ -270,6 +279,16 @@ function monitorWindow(win, name) {
   });
 }
 
+const MODEL_RETRY_MS = 15_000;
+let modelRetryDelay = MODEL_RETRY_MS;
+let modelRetryTimer;
+function scheduleModelRetry() {
+  clearTimeout(modelRetryTimer);
+  if (quitting || state.proofreadingMode !== 'ai' || !(state.provider === 'gemini' ? geminiApiKey : state.session.status === 'connected' && state.session.sharing)) return;
+  modelRetryTimer = setTimeout(() => { if (state.proofreadingMode === 'ai') void refreshState().catch(() => {}); }, modelRetryDelay);
+  modelRetryDelay = Math.min(10 * 60_000, modelRetryDelay * 2);
+}
+
 // Provider status and model lists come from the provider's servers. They are fetched only in
 // AI-assisted mode, or when the user presses a provider button in Settings ({ network: true }).
 // In Offline only mode ClearWrite makes no automatic provider or network request.
@@ -305,13 +324,17 @@ async function refreshState({ network = state.proofreadingMode === 'ai' } = {}) 
   state.geminiConfigured = Boolean(geminiApiKey);
   state.models = state.provider === 'gemini' ? geminiModels : chatgptModels;
   state.selectedModel = selectedModels[state.provider];
-  if (!state.models.some((model) => model.slug === state.selectedModel)) {
+  // An empty list means it could not be loaded (starting without a connection, for example): the
+  // writer's choice is kept, and the list is asked for again.
+  if (!state.models.length) scheduleModelRetry();
+  else modelRetryDelay = MODEL_RETRY_MS;
+  if (state.models.length && !state.models.some((model) => model.slug === state.selectedModel)) {
     state.selectedModel = state.provider === 'gemini' ? preferredGeminiModel(state.models) : state.models[0]?.slug || '';
     selectedModels[state.provider] = state.selectedModel;
     await savePreferences();
   }
-  if (state.provider === 'gemini') state.notice = state.geminiError || '';
-  else if (!(state.session.status === 'connected' && state.session.sharing && !chatgptModels.length)) state.notice = '';
+  if (state.provider === 'gemini') state.notice = [startProblems, state.geminiError].filter(Boolean).join(' ');
+  else if (!(state.session.status === 'connected' && state.session.sharing && !chatgptModels.length)) state.notice = startProblems;
   publishState();
   publishAssistantView();
 }
@@ -321,6 +344,20 @@ async function showMain() {
   mainWindow.show();
   mainWindow.focus();
   publishState();
+}
+
+async function openPage(page, tab) {
+  await showMain();
+  mainWindow?.webContents.send('app:open-page', page, tab);
+}
+
+// One notification at a time is kept, or Windows may drop its click.
+let notification;
+function notify(message, onClick) {
+  if (!Notification.isSupported()) return;
+  notification = new Notification(message);
+  notification.on('click', onClick);
+  notification.show();
 }
 
 async function createMainWindow() {
@@ -333,7 +370,15 @@ async function createMainWindow() {
   monitorWindow(mainWindow, 'main');
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('did-fail-load', (_event, code, description) => { state.notice = `Window load failed: ${description} (${code}).`; });
-  mainWindow.on('close', (event) => { if (!quitting) { event.preventDefault(); mainWindow.hide(); } });
+  mainWindow.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    mainWindow.hide();
+    if (trayExplained) return;
+    trayExplained = true;
+    void savePreferences().catch(() => {});
+    notify({ title: 'ClearWrite is still running', body: 'Open it from its icon next to the clock. To stop it, right-click the icon and choose Quit.' }, () => void showMain());
+  });
   await mainWindow.loadFile(path.resolve(root, '..', 'public', 'index.html'));
 }
 
@@ -541,9 +586,19 @@ function keepPanelReachable() {
   if (assistantAvailable() && assistantWindow.isVisible()) placePanel();
 }
 
+// ClearWrite's own pages: only they may use the app's functions, and its windows never leave them.
+// Compared as folders, not addresses: those can be written in several ways.
+const PAGES = path.resolve(root, '..', 'public').toLowerCase();
+const isOwnPage = (url) => { try { return path.dirname(fileURLToPath(url)).toLowerCase() === PAGES; } catch { return false; } };
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event) => event.preventDefault());
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
 function safeSender(event) {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!([mainWindow, assistantWindow].includes(win) || inlineUi.owns(win)) || !event.senderFrame?.url.startsWith('file://')) throw new Error('This action is only available inside ClearWrite.');
+  if (!([mainWindow, assistantWindow].includes(win) || inlineUi.owns(win)) || !isOwnPage(event.senderFrame?.url)) throw new Error('This action is only available inside ClearWrite.');
 }
 
 function handle(channel, fn) {
@@ -568,6 +623,10 @@ async function saveGeminiApiKey(value) {
   state.geminiConfigured = true;
   state.geminiError = '';
   if (!models.some((model) => model.slug === selectedModels.gemini)) selectedModels.gemini = preferredGeminiModel(models);
+  // Saving a key means wanting to use it, unless ChatGPT is already working.
+  if (!(state.session.status === 'connected' && state.session.sharing)) state.provider = 'gemini';
+  await savePreferences();
+  updateTrayMenu();
   await refreshState();
   state.notice = 'Gemini API key verified and saved securely on this device.';
   publishState();
@@ -618,8 +677,8 @@ function monitoringActive() {
 }
 
 function monitorPauseLabel() {
-  if (!state.monitorEnabled) return 'Monitoring is paused';
-  if (!state.monitorPausedUntil) return 'Monitoring is paused';
+  if (!state.monitorEnabled) return 'Checking is paused';
+  if (!state.monitorPausedUntil) return 'Checking is paused';
   return `Paused until ${new Date(state.monitorPausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
@@ -1154,7 +1213,7 @@ function withTimeout(signal, ms) {
 function friendlyRequestError(error) {
   if (error?.name === 'TimeoutError') return 'the request timed out';
   if (/fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|network|offline/i.test(error?.message || '')) return 'you appear to be offline';
-  return error?.message || 'the request failed';
+  return (error?.message || 'the request failed').replace(/\.+$/, '');
 }
 
 // Shows a result for the current text. Called several times per check: first the quick on-device
@@ -1182,6 +1241,16 @@ function pause(ms, signal) {
   });
 }
 
+// After a rate limit, automatic AI checks wait: a minute at first, longer each time it repeats.
+const AI_REST_MS = 60_000;
+let aiRestDelay = AI_REST_MS;
+let aiRestUntil = 0;
+function restAi() {
+  aiRestUntil = Date.now() + aiRestDelay;
+  aiRestDelay = Math.min(15 * 60_000, aiRestDelay * 2);
+  startup('AI rate limit reached; automatic AI checks paused');
+}
+
 // localOnly: re-check on the device without contacting a provider (dictionary, dialect or
 // mode changes must never cause text to be sent to AI).
 async function runMonitorReview(revision, { force = false, localOnly = false } = {}) {
@@ -1192,8 +1261,10 @@ async function runMonitorReview(revision, { force = false, localOnly = false } =
     await providerStatePromise;
     if (!isCurrentRevision(monitorSession, revision)) return;
   }
-  // Offline only: always the on-device checker. AI-assisted: the provider, through the gate.
-  const useAi = !localOnly && router.canUseAi();
+  // Offline only: always the on-device checker. AI-assisted: the provider, through the gate, but
+  // not while it is refusing requests (the writer can still press Check again).
+  const aiResting = !force && Date.now() < aiRestUntil;
+  const useAi = !localOnly && !aiResting && router.canUseAi();
   const providerKey = useAi ? `${state.provider}:${state.selectedModel}` : 'local';
   const cached = force ? undefined : reviewCache.get(key, text);
   if (cached?.providerKey === providerKey) {
@@ -1269,10 +1340,13 @@ async function runMonitorReview(revision, { force = false, localOnly = false } =
       suggestion = localSuggestion(text, await result.local, `${providerName()} returned a rewrite rather than a correction, so it is not shown.`);
     } else if (result.aiError) {
       cacheable = false;
+      if (result.aiError.code === 'RATE_LIMIT') restAi();
       suggestion = localSuggestion(text, result.local, `${providerName()} unavailable: ${friendlyRequestError(result.aiError)}. Showing the on-device check.`);
     } else {
-      suggestion = localSuggestion(text, result.local);
+      const resting = aiResting && !localOnly && router.canUseAi();
+      suggestion = localSuggestion(text, result.local, resting ? `${providerName()}'s limit was reached. Checking on this PC until ${new Date(aiRestUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : undefined);
     }
+    if (result.source === 'ai' && aiScope?.length) aiRestDelay = AI_REST_MS;
   } catch (error) {
     if (controller.signal.aborted) return;
     throw error;
@@ -1724,6 +1798,7 @@ async function setMonitorEnabled(enabled) {
   monitorResumeTimer = undefined;
   state.monitorEnabled = enabled;
   state.monitorPausedUntil = 0;
+  if (enabled) state.welcome = false;
   await savePreferences();
   if (enabled) resumeMonitoring(); else endMonitoringSession();
   updateTrayMenu();
@@ -1799,12 +1874,18 @@ function restartFocusMonitorForSettings() {
 // ---------------------------------------------------------------------------
 // Manual selection flow (shortcut).
 // ---------------------------------------------------------------------------
+// Pressing the shortcut is asking for the panel, so the keyboard goes to it (Tab, Enter, Esc).
+function focusPanel() { if (assistantAvailable() && assistantWindow.isVisible()) assistantWindow.focus(); }
+
 async function begin() {
   if (busy) { await restorePanel(); return; }
   let opened = false;
+  let note = '';
   try {
     // The helper copies the selection and restores the user's clipboard in all its formats.
-    const selection = await captureSelection();
+    const selection = await captureSelection({ excludedApps: [...defaultExcludedApps, ...state.excludedApps] });
+    if (selection.excluded) note = 'ClearWrite is turned off for this app, so nothing was read.';
+    else if (!selection.copied) note = monitorSession.text ? '' : 'No selected text could be read. Apps running as administrator are not supported.';
     const text = selection.text;
     if (selection.copied && text) {
       if (text.length > 60_000) throw new Error('That selection is too long. Select a smaller passage.');
@@ -1816,13 +1897,19 @@ async function begin() {
       dispatchPanel({ type: 'manual-open', sourceKey }, { targetRect: cursorRectDip({ x: selection.x, y: selection.y }) });
       opened = true;
       publishAssistantView();
+      focusPanel();
     }
   } catch (error) {
-    state.notice = error.message || 'Could not read the selected text.';
+    note = error.message || 'Could not read the selected text.';
+    state.notice = note;
     publishState();
   }
-  // Nothing selected: the shortcut reopens the panel.
-  if (!opened) await restorePanel();
+  // Nothing selected: the shortcut reopens the panel, which says why when there is a reason.
+  if (!opened) {
+    await restorePanel();
+    focusPanel();
+    if (note) publishAssistantView({ flash: note });
+  }
 }
 
 // The user started writing in a different field: the old selection, its request and its
@@ -1998,7 +2085,12 @@ async function replaceSelection() {
     const selection = manual;
     if (selection.status !== 'done' || !selection.result) throw new Error('There is no completed suggestion to replace with.');
     if (selection.action === 'reply') throw new Error('Copy the reply and paste it where you want it.');
-    await replaceVerifiedSelection(selection);
+    const { verified } = await replaceVerifiedSelection(selection);
+    if (!verified) {
+      // The app gives no sign either way, so the result stays here in case nothing changed.
+      publishAssistantView({ flash: 'Sent to the app. If the text did not change there, use Copy.' });
+      return;
+    }
     learnFrom(selection.text, selection.findings, selection.edited);
     state.notice = 'The selected text was replaced.';
     if (manual === selection) closeManual();
@@ -2087,6 +2179,7 @@ handle('app:cancel-connect', async () => {
 });
 handle('app:update-provider', async (provider) => {
   if (!['chatgpt', 'gemini'].includes(provider)) throw new Error('Choose ChatGPT or Gemini.');
+  if (provider === 'chatgpt' && !state.chatgptAvailable) throw new Error(CHATGPT_NOT_INSTALLED);
   cancelLiveProofread();
   cancelReviewRequest();
   state.provider = provider;
@@ -2112,9 +2205,11 @@ handle('card:ignore', (id) => ignoreOneFinding(id));
 handle('card:add-word', (word) => addDictionaryWord(word));
 handle('card:copy-all', copyCorrectedText);
 handle('card:transform', transformFromPopup);
-handle('card:pause-app', async () => { const name = monitorSession.processName; inlineUi.closePopup(); await setAppEnabled(name, false); });
+handle('card:pause-app', async () => { const name = monitorSession.processName; inlineUi.closePopup(); await setAppEnabled(name, false); notify({ title: `ClearWrite is off in ${appLabel(name)}`, body: 'Turn it back on in Settings › Privacy.' }, () => openPage('settings', 'privacy')); });
 handle('card:open-panel', (index) => openFullPanel(index));
-handle('card:open-settings', async () => { inlineUi.closePopup(); await showMain(); });
+handle('card:open-settings', async (tab) => { inlineUi.closePopup(); await openPage('settings', tab === 'ai' ? 'ai' : 'general'); });
+handle('app:dismiss-welcome', async () => { state.welcome = false; await savePreferences(); publishState(); });
+handle('app:delete-data', deleteAllData);
 handle('card:close', () => inlineUi.closePopup());
 handle('card:hover', (inside) => inlineUi.popupHover(inside));
 handle('card:resize', (height) => inlineUi.resizePopup(height));
@@ -2154,8 +2249,11 @@ handle('app:refresh-models', async () => {
 });
 handle('app:update-settings', async (settings) => {
   if (settings?.model && !state.models.some((model) => model.slug === settings.model)) throw new Error(state.provider === 'gemini' ? 'Choose a model from the Gemini list. Refresh the list if it is missing.' : 'Choose a model in your ChatGPT account.');
-  if (settings?.shortcut) {
-    if (settings.shortcut.length > 80 || !registerShortcut(settings.shortcut)) throw new Error('That shortcut is unavailable.');
+  if (typeof settings?.shortcut === 'string') {
+    if (!settings.shortcut) throw new Error('Press the keys you want to use first.');
+    if (settings.shortcut.length > 80 || !registerShortcut(settings.shortcut)) throw new Error('Another app already uses that shortcut. Choose a different one.');
+    startProblems = startProblems.replace(SHORTCUT_TAKEN, '').trim();
+    state.notice = startProblems;
   }
   if (settings?.model) {
     cancelLiveProofread();
@@ -2206,13 +2304,58 @@ handle('live:copy', (value) => {
 });
 handle('app:show', () => showMain());
 
+// Removes everything ClearWrite keeps about the writer, then starts it again as new. Only files
+// it wrote itself are touched.
+async function deleteAllData() {
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'warning', buttons: ['Cancel', 'Delete everything'], defaultId: 0, cancelId: 0, noLink: true, title: 'ClearWrite',
+    message: 'Delete all ClearWrite data on this PC?',
+    detail: 'This removes your settings, dictionary, learned corrections, stats, history, log and saved AI sign-in or key. It cannot be undone. ClearWrite then restarts.',
+  });
+  if (response !== 1) return false;
+  stopFocusMonitor();
+  stopSavingUserFiles();
+  await writingStats.flush().catch(() => {});
+  if (state.session.status === 'connected') await chatgpt.disconnect().catch(() => {});
+  app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: LOGIN_ARGS });
+  const own = /^(?:preferences\.json|personal-dictionary\.json|learned-corrections\.json|writing-stats\.json|gemini-api-key\.enc|startup\.log)(?:\..+)?$/;
+  const failed = [];
+  for (const folder of new Set([dataDir, dictionaryDir])) {
+    for (const name of await readdir(folder).catch(() => [])) if (own.test(name)) await rm(path.join(folder, name), { force: true, maxRetries: 3 }).catch(() => failed.push(name));
+  }
+  await rm(path.join(dataDir, 'chatgpt'), { recursive: true, force: true, maxRetries: 3 }).catch(() => failed.push('chatgpt'));
+  if (failed.length) dialog.showErrorBox('Some files could not be deleted', `Close ClearWrite and delete these from ${dataDir}: ${failed.join(', ')}`);
+  app.relaunch();
+  app.quit();
+  return true;
+}
+
+let trayExplained = false;
+const preferencesFile = createUserFile(path.join(dataDir, 'preferences.json'));
+
+// Problems found while starting stay visible until ClearWrite restarts.
+const SHORTCUT_TAKEN = 'The shortcut is in use by another app. Change it in Settings.';
+let startProblems = '';
+function noteStartProblem(message) {
+  if (!message) return;
+  startProblems = [startProblems, message].filter(Boolean).join(' ');
+  state.notice = startProblems;
+}
+
 async function loadPreferences() {
+  let preferencesProblem = '';
   let raw = {};
   let preferencesLoaded = true;
   try {
-    raw = JSON.parse(await readFile(path.join(dataDir, 'preferences.json'), 'utf8'));
+    const loaded = await preferencesFile.load(JSON.parse);
+    preferencesProblem = loaded.problem;
+    if (loaded.problem) throw new Error('unusable');
+    if (!loaded.value) throw Object.assign(new Error('new install'), { code: 'ENOENT' });
+    raw = loaded.value;
     if (typeof raw.shortcut === 'string' && raw.shortcut.length <= 80) state.shortcut = raw.shortcut;
     if (typeof raw.monitorEnabled === 'boolean') state.monitorEnabled = raw.monitorEnabled;
+    state.welcome = raw.welcome === undefined ? !raw.monitorEnabled && !raw.seenApps?.length : raw.welcome === true;
+    trayExplained = raw.trayExplained === true;
     if (Number.isFinite(raw.monitorPausedUntil) && raw.monitorPausedUntil > Date.now()) state.monitorPausedUntil = raw.monitorPausedUntil;
     if (typeof raw.restrictToAllowedApps === 'boolean') state.restrictToAllowedApps = raw.restrictToAllowedApps;
     if (typeof raw.startupEnabled === 'boolean') state.startupEnabled = raw.startupEnabled;
@@ -2248,7 +2391,7 @@ async function loadPreferences() {
     // A new install has no saved choice: turning on AI-assisted then means every paragraph, as
     // the setting says. Existing installs keep the narrower scope until the writer changes it.
     if (error.code === 'ENOENT') state.aiReviewScope = 'all';
-    if (error.code !== 'ENOENT') { state.notice = 'Saved settings could not be loaded; defaults are active.'; preferencesLoaded = false; }
+    if (error.code !== 'ENOENT') { noteStartProblem(loadProblem('Your settings file', preferencesProblem) || 'Some saved settings could not be used; defaults are active for those.'); preferencesLoaded = false; }
   }
   // Proofreading mode: new installs and existing installs both start Offline only; existing
   // provider settings and credentials are kept untouched. Must run before any save below.
@@ -2260,7 +2403,7 @@ async function loadPreferences() {
     state.monitorEnabled = false;
     state.startupEnabled = false;
     await savePreferences();
-  } else if (proofreading.notice) {
+  } else if (preferencesLoaded && proofreading.notice) {
     startup('proofreading mode migrated to Offline only (provider settings kept)');
     await savePreferences();
   }
@@ -2268,18 +2411,10 @@ async function loadPreferences() {
   scheduleMonitorResume();
 }
 
-let preferencesWrite = Promise.resolve();
-function savePreferences() {
-  // Serialized so overlapping saves cannot interleave.
-  preferencesWrite = preferencesWrite.catch(() => {}).then(writePreferences);
-  return preferencesWrite;
-}
+function savePreferences() { return preferencesFile.save(preferencesContents); }
 
-async function writePreferences() {
-  await mkdir(dataDir, { recursive: true });
-  const file = path.join(dataDir, 'preferences.json');
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  const contents = {
+function preferencesContents() {
+  return JSON.stringify({
     shortcut: state.shortcut,
     provider: state.provider,
     selectedModels,
@@ -2302,10 +2437,10 @@ async function writePreferences() {
     showUnderlines: state.showUnderlines,
     suggestionStyle: state.suggestionStyle,
     theme: state.theme,
+    welcome: state.welcome,
+    trayExplained,
     privacyDefaultsVersion: 1,
-  };
-  try { await writeFile(temporary, JSON.stringify(contents, null, 2), { flag: 'wx' }); await rename(temporary, file); }
-  finally { await unlink(temporary).catch(() => {}); }
+  }, null, 2);
 }
 
 function formatShortcut(value) {
@@ -2324,14 +2459,13 @@ function updateTrayMenu() {
     { label: 'Offline only (check on this device)', type: 'radio', checked: state.proofreadingMode === 'offline', click: () => void setProofreadingMode('offline') },
     { label: `AI-assisted (sends text to ${providerName()})`, type: 'radio', checked: state.proofreadingMode === 'ai', click: () => void setProofreadingMode('ai') },
     { type: 'separator' },
-    { label: 'Monitor focused writing', type: 'checkbox', checked: monitoringActive(), click: (item) => { void setMonitorEnabled(item.checked); } },
-    { label: 'Pause monitoring for 1 hour', enabled: state.monitorEnabled, click: () => void pauseMonitoring('hour') },
-    { label: 'Pause monitoring until tomorrow', enabled: state.monitorEnabled, click: () => void pauseMonitoring('tomorrow') },
+    { label: 'Check my writing', type: 'checkbox', checked: monitoringActive(), click: (item) => { void setMonitorEnabled(item.checked); } },
+    { label: 'Pause checking for 1 hour', enabled: state.monitorEnabled, click: () => void pauseMonitoring('hour') },
+    { label: 'Pause checking until tomorrow', enabled: state.monitorEnabled, click: () => void pauseMonitoring('tomorrow') },
     { label: 'Correct selected text', click: () => void begin() },
     { label: 'Cancel request', click: () => cancelAssistant() },
     { type: 'separator' },
-    { label: 'Manage ChatGPT usage', click: () => void shell.openExternal(CHATGPT_USAGE_URL) },
-    { type: 'separator' },
+    ...(state.chatgptAvailable ? [{ label: 'Manage ChatGPT usage', click: () => void shell.openExternal(CHATGPT_USAGE_URL) }, { type: 'separator' }] : []),
     { label: 'Quit ClearWrite', click: () => app.quit() },
   ]));
 }
@@ -2356,6 +2490,7 @@ else {
   void app.whenReady().then(async () => {
     startup('electron ready');
     await mkdir(dataDir, { recursive: true });
+    await trimStartupLog();
     startup('data directory ready');
     await loadPreferences();
     startup('preferences loaded');
@@ -2371,12 +2506,12 @@ else {
     await loadGeminiApiKey();
     startup('Gemini credential metadata loaded');
     try { state.dictionaryWords = await personalDictionary.load(); }
-    catch (error) { state.notice = error.message; }
+    catch (error) { noteStartProblem(error.message); }
     state.dictionaryLocation = personalDictionary.file;
     try { state.learnedPatterns = await learningMemory.load(); }
-    catch (error) { state.notice = error.message; state.learnedPatterns = []; }
+    catch (error) { noteStartProblem(error.message); state.learnedPatterns = []; }
     try { state.stats = await writingStats.load(); }
-    catch { state.stats = writingStats.summary(); }
+    catch (error) { noteStartProblem(error.message); state.stats = writingStats.summary(); }
     applyLocalCheckerConfig();
     // A real sentence, so Harper, the context model and the grammar model all load now rather
     // than during the writer's first check.
@@ -2388,7 +2523,7 @@ else {
     try { await initUpdates(); }
     catch { startup('updater unavailable; manual installation remains available'); }
     if (!registerShortcut()) {
-      state.notice = 'The shortcut is in use. Change it in ClearWrite settings.';
+      noteStartProblem(SHORTCUT_TAKEN);
       startup('global shortcut registration failed');
     } else startup('global shortcut registered');
     publishAssistantView();
@@ -2407,9 +2542,15 @@ else {
   });
 }
 
-app.on('before-quit', () => {
+let statsSaved = false;
+app.on('before-quit', (event) => {
   quitting = true;
-  void writingStats.flush().catch(() => {});
+  // The process ends as soon as this returns, so quitting waits a moment for the last save.
+  if (!statsSaved) {
+    event.preventDefault();
+    void Promise.race([writingStats.flush().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]).then(() => { statsSaved = true; app.quit(); });
+    return;
+  }
   updates?.dispose();
   clearTimeout(monitorResumeTimer);
   clearTimeout(focusMonitorRestartTimer);

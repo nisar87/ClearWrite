@@ -8,6 +8,7 @@
   --surface-hover: #f0f4f2;
   --line: #dfe6e3;
   --line-strong: #c3d0ca;
+  --control-off: #7b8a83;
   --text: #16231f;
   --muted: #55635e;
   --soft: #636f6a;
@@ -48,6 +49,7 @@
     --surface-hover: #1d2b26;
     --line: #25352f;
     --line-strong: #37493f;
+    --control-off: #6f8278;
     --text: #e3ebe7;
     --muted: #a3b1ab;
     --soft: #8b9993;

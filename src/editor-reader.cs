@@ -81,6 +81,9 @@ public static class ClearWriteEditorReader {
       || role == ControlType.RadioButton || role == ControlType.Hyperlink || role == ControlType.MenuItem || role == ControlType.TabItem;
   }
 
+  // A console window belongs to whatever program runs in it, so it is told by its class.
+  public static bool IsConsole(string windowClass) { return windowClass == "ConsoleWindowClass" || windowClass == "mintty"; }
+
   // The file name box of Windows' save (1001) and open (1148) dialogs, in any language.
   public static bool IsFileNameBox(string windowClass, string automationId) {
     return windowClass == "#32770" && (automationId == "1001" || automationId == "1148" || automationId == "FileNameControlHost");
@@ -93,7 +96,7 @@ public static class ClearWriteEditorReader {
     try {
       host = ProcessName((int)hostPid);
       if (hostPid == ownPid) return Away("self", "clearwrite");
-      if (Contains(excluded, host)) return Away("excludedApp", host);
+      if (Contains(excluded, host) || IsConsole(ClassName(foreground))) return Away("excludedApp", host);
       if (restricted && !Contains(allowed, host)) return Away("notAllowed", host);
       var gui = new GUIINFO(); gui.Size = Marshal.SizeOf(typeof(GUIINFO));
       GetGUIThreadInfo(thread, ref gui);

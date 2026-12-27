@@ -28,7 +28,7 @@ test('streaming sends the selected text and instructions, then emits text deltas
   let sent;
   const chunks = [
     'data: {"candidates":[{"content":{"parts":[{"text":"Hello "}]}}]}\n\n',
-    'data: {"candidates":[{"content":{"parts":[{"text":"there"}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"there"}]},"finishReason":"STOP"}]}\n\n',
   ];
   const response = new Response(new ReadableStream({
     pull(controller) {
@@ -69,4 +69,16 @@ test('a key Google rejects is named as the problem, other bad requests are not',
   await assert.rejects(listGeminiModels('key', answer(400, invalid)), /rejected this Gemini API key/);
   await assert.rejects(listGeminiModels('key', answer(403, {})), /rejected this Gemini API key/);
   await assert.rejects(listGeminiModels('key', answer(400, { error: { message: 'Invalid argument' } })), /request failed \(400\)/);
+});
+
+test('an answer Gemini cut short is refused, never returned as finished', async () => {
+  for (const ending of ['"finishReason":"MAX_TOKENS"', '"finishReason":"SAFETY"', '"index":0']) {
+    const fetchImpl = async () => new Response(`data: {"candidates":[{"content":{"parts":[{"text":"Please ask"}]},${ending}}]}\n\n`);
+    await assert.rejects(streamGemini({ apiKey: 'test-key', model: 'gemini-flash', input: 'draft', instructions: 'x', onDelta: () => {}, fetchImpl }), /before it finished/);
+  }
+});
+
+test('a rate limit can be told apart, so automatic checks can wait', async () => {
+  const fetchImpl = async () => new Response('{}', { status: 429 });
+  await assert.rejects(streamGemini({ apiKey: 'test-key', model: 'gemini-flash', input: 'draft', instructions: 'x', onDelta: () => {}, fetchImpl }), { code: 'RATE_LIMIT' });
 });

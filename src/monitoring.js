@@ -1,4 +1,7 @@
-export const DEFAULT_EXCLUDED_PROCESSES = Object.freeze(['clearwrite', 'cmd', 'powershell', 'pwsh', 'windowsterminal', 'wt', 'regedit']);
+// Never read, whatever the settings say: terminals, Registry Editor and password managers.
+export const DEFAULT_EXCLUDED_PROCESSES = Object.freeze(['clearwrite', 'regedit',
+  'cmd', 'powershell', 'powershell_ise', 'pwsh', 'windowsterminal', 'wt', 'conhost', 'openconsole', 'bash', 'wsl', 'mintty', 'alacritty', 'wezterm-gui', 'conemu', 'conemu64', 'putty', 'kitty', 'mobaxterm', 'securecrt', 'xshell', 'termius', 'hyper', 'tabby', 'warp',
+  '1password', 'bitwarden', 'dashlane', 'enpass', 'keepass', 'keepassxc', 'keeperpasswordmanager', 'lastpass', 'nordpass', 'protonpass', 'proton pass', 'roboform']);
 
 export function normalizeProcessNames(values, maximum = 40) {
   if (!Array.isArray(values)) throw new Error('App names must be a list.');

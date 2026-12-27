@@ -115,7 +115,9 @@ export function preserveOuterWhitespace(original, corrected) {
 export function matchLineEndings(original, corrected) {
   if (typeof corrected !== 'string') return corrected;
   const normalized = corrected.replace(/\r\n/g, '\n');
-  return original.includes('\r\n') ? normalized.replace(/\n/g, '\r\n') : normalized;
+  if (original.includes('\r\n')) return normalized.replace(/\n/g, '\r\n');
+  // Word and other rich editors report paragraphs separated by a lone carriage return.
+  return original.includes('\r') && !original.includes('\n') ? normalized.replace(/\n/g, '\r') : normalized;
 }
 
 const COMMENTARY_PATTERN = /^\s*(?:here(?:'|’)?s|here is|sure[,!.]|certainly[,!.]|corrected(?: text| version)?:|the corrected)/i;

@@ -38,6 +38,8 @@ public static class ClearWriteInputHost {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowProcess(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder name, int size);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
@@ -63,7 +65,7 @@ public static class ClearWriteInputHost {
 
   const uint CF_UNICODETEXT = 13;
   const uint GMEM_MOVEABLE = 0x0002;
-  const long SnapshotLimit = 64L * 1024 * 1024;
+  const long SnapshotLimit = 256L * 1024 * 1024;
   static IntPtr owner;
   static readonly BlockingCollection<string> requests = new BlockingCollection<string>();
 
@@ -197,7 +199,8 @@ public static class ClearWriteInputHost {
         var handle = GetClipboardData(format);
         if (handle == IntPtr.Zero) continue;
         long size = (long)GlobalSize(handle).ToUInt64();
-        if (size <= 0 || total + size > SnapshotLimit) continue;
+        if (size <= 0) continue;
+        if (total + size > SnapshotLimit) throw new InvalidOperationException("What you copied last is too large for ClearWrite to put back afterwards, so nothing was changed. Use Copy instead.");
         var pointer = GlobalLock(handle);
         if (pointer == IntPtr.Zero) continue;
         try {
@@ -296,6 +299,17 @@ public static class ClearWriteInputHost {
     } catch (Exception) { return false; }
   }
 
+  // The focused editor's selected text ("" for a caret); null when it does not report one.
+  static string SelectionText(string runtimeId) {
+    try {
+      var focused = FindEditor(runtimeId) ?? AutomationElement.FocusedElement;
+      object pattern;
+      if (focused == null || !focused.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) return null;
+      var selection = ((TextPattern)pattern).GetSelection();
+      return selection != null && selection.Length == 1 ? selection[0].GetText(-1) ?? "" : null;
+    } catch (Exception) { return null; }
+  }
+
   static string SelectionTail() {
     try {
       var focused = AutomationElement.FocusedElement;
@@ -342,8 +356,8 @@ public static class ClearWriteInputHost {
 
   // Replaces the whole verified field. The selection is made with Ctrl+A (what most apps expect)
   // or, when that copies something else or nothing, through UI Automation. A copy that matches the
-  // field's text confirms the selection. When the app copies nothing at all, the paste goes ahead
-  // and is checked instead. In every case the field is read back after pasting: if it does not hold
+  // field's text confirms the selection. When the app copies something else or nothing, its own
+  // report of the selection has to match. In every case the field is read back after pasting: if it does not hold
   // exactly the corrected text, the paste is undone (Ctrl+Z) and the user is told.
   static string ReplaceField(long id, IntPtr target, string runtimeId, string expected, string replacement) {
     FocusTarget(target, "The original app could not be focused. Nothing was replaced.");
@@ -361,13 +375,23 @@ public static class ClearWriteInputHost {
       int second = first;
       if (first != 1 && SelectAllFocused()) { Wait(80); second = CopyMatches(expected, out lengthB); }
       detail = "selectAll=" + first + "/" + second + " copied=" + lengthA + "/" + lengthB + " expected=" + expected.Length;
-      if (first == 2 && second == 2) {
+      if (first != 1 && second != 1 && !SameSelection(SelectionText(runtimeId), expected)) {
         throw new FieldException("ClearWrite could not select exactly this field's text, so nothing was replaced. Use Copy instead.", detail);
       }
       WriteText(replacement);
       var written = GetClipboardSequenceNumber();
       if (GetForegroundWindow() != target) throw new FieldException("The original app is no longer active. Nothing was replaced.", detail);
       if (FindEditor(runtimeId) == null) throw new FieldException("The focused text field changed. Nothing was replaced.", detail);
+      // A key pressed since the text was selected has replaced all of it: bring it back.
+      var current = FieldValue(runtimeId);
+      if (current != null && Loose(current) != Loose(expected)) {
+        Chord(0x5A);
+        Wait(200);
+        var back = FieldValue(runtimeId);
+        throw new FieldException(back != null && Loose(back) == Loose(expected)
+          ? "You typed while the change was being made, so ClearWrite left your text as it was. Try again."
+          : "You typed while the change was being made. If text is missing, press Ctrl+Z in the app.", detail + " typed");
+      }
       Chord(0x56);
       pasted = true;
       pendingSnapshot = snapshot;
@@ -402,11 +426,25 @@ public static class ClearWriteInputHost {
     public FieldException(string message, string detail) : base(message) { Detail = detail; }
   }
 
-  static string Capture(long id) {
+  // Console windows belong to whatever program runs in them, so they are told by their class.
+  static bool IsOffLimits(IntPtr window, string excluded) {
+    var name = new StringBuilder(64);
+    GetClassName(window, name, name.Capacity);
+    if (name.ToString() == "ConsoleWindowClass" || name.ToString() == "mintty") return excluded.Length > 0;
+    uint process;
+    GetWindowProcess(window, out process);
+    try { return Array.IndexOf(excluded.Split('\n'), System.Diagnostics.Process.GetProcessById((int)process).ProcessName.ToLowerInvariant()) >= 0; }
+    catch (Exception) { return false; }
+  }
+
+  // `excluded`: process names, one per line, in which nothing is ever copied (Ctrl+C would also stop
+  // whatever is running in a terminal).
+  static string Capture(long id, string excluded) {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
     var target = GetForegroundWindow();
     POINT point;
     GetCursorPos(out point);
+    if (IsOffLimits(target, excluded)) return "{\"id\":" + id + ",\"ok\":true,\"excluded\":true,\"target\":" + target.ToInt64() + ",\"copied\":false,\"text\":\"\",\"x\":" + point.X + ",\"y\":" + point.Y + "}";
     var snapshot = TakeSnapshot();
     var before = GetClipboardSequenceNumber();
     string text = "";
@@ -440,6 +478,7 @@ public static class ClearWriteInputHost {
     var snapshot = TakeSnapshot();
     var before = GetClipboardSequenceNumber();
     bool pasted = false;
+    bool verified = false;
     try {
       Chord(0x43);
       var copied = WaitForClipboard(before, 900);
@@ -460,17 +499,27 @@ public static class ClearWriteInputHost {
       var written = GetClipboardSequenceNumber();
       if (GetForegroundWindow() != target) throw new InvalidOperationException("The original app is no longer active. Nothing was replaced.");
       if (runtimeId.Length > 0 && FocusedRuntimeId() != runtimeId) throw new InvalidOperationException("The focused text field changed. Nothing was replaced.");
+      var shown = SelectionText(runtimeId);
       Chord(0x56);
       pasted = true;
       // The app reads the clipboard while it handles Ctrl+V; restore once it has had time.
       pendingSnapshot = snapshot;
       pendingSequence = written;
       pendingDue = DateTime.UtcNow.AddMilliseconds(1200);
+      // Received mail, web pages and PDFs let text be selected and copied but not changed: there
+      // the same words are still selected afterwards.
+      if (!string.IsNullOrEmpty(shown) && Loose(shown) != Loose(replacement)) {
+        var started = Environment.TickCount;
+        string now = shown;
+        while (now == shown && unchecked(Environment.TickCount - started) < 1200) { Wait(50); now = SelectionText(runtimeId); }
+        if (now == shown) throw new InvalidOperationException("The app did not accept the change. Its text may be read-only. Use Copy instead.");
+        verified = now != null;
+      }
     } finally {
       if (!pasted && GetClipboardSequenceNumber() != before) { try { Restore(snapshot); } catch (Exception) { } }
       if (!pasted) RestoreCaret(target, runtimeId, caret);
     }
-    return "{\"id\":" + id + ",\"ok\":true}";
+    return "{\"id\":" + id + ",\"ok\":true,\"verified\":" + (verified ? "true" : "false") + "}";
   }
 
   // Replaces individual spans inside a rich editor (TextPattern) without touching the rest of
@@ -665,9 +714,11 @@ public static class ClearWriteInputHost {
       }
       if (!matched) break;
       problem = "";
+      var held = SelectionText(runtimeId);
       WriteText(replacement);
       owned = GetClipboardSequenceNumber();
       if (GetForegroundWindow() != target || FindEditor(runtimeId) == null) { problem = "The original field is no longer active."; break; }
+      if (!string.IsNullOrEmpty(held) && SelectionText(runtimeId) != held) { problem = "You typed while the change was being made. Try again."; break; }
       Chord(0x56);
       // Wait until the editor shows the replacement (it has read the clipboard) before the
       // next span or restoring the user's clipboard; give up waiting after 1.5 s.
@@ -678,7 +729,20 @@ public static class ClearWriteInputHost {
         Wait(40);
         try { if (((TextPattern)pattern).DocumentRange.FindText(expectedNow, false, false) != null) { visible = true; break; } } catch (Exception) { }
       }
-      if (!visible) Wait(300);
+      if (!visible) {
+        bool unchanged = false;
+        try { unchanged = ((TextPattern)pattern).DocumentRange.FindText(before + original + after, false, false) != null; } catch (Exception) { }
+        if (unchanged) {
+          problem = "The app did not accept the change. Use Copy instead.";
+          // It may still be about to paste: the user's clipboard goes back a little later.
+          pendingSnapshot = snapshot;
+          pendingSequence = owned;
+          pendingDue = DateTime.UtcNow.AddMilliseconds(1200);
+          snapshot = null;
+          break;
+        }
+        Wait(300);
+      }
       NoteChange(caret, tail, original, replacement);
       applied++;
     }
@@ -747,7 +811,7 @@ public static class ClearWriteInputHost {
         if (size != (IntPtr.Size == 8 ? 40 : 28)) throw new InvalidOperationException("Unexpected native INPUT size: " + size + ".");
         return "{\"id\":" + id + ",\"ok\":true}";
       }
-      if (action == "capture") return Capture(id);
+      if (action == "capture") return Capture(id, parts.Length > 3 ? Unb64(parts[3]) : "");
       if (action == "replace-field") {
         if (parts.Length < 6) throw new InvalidOperationException("Invalid request.");
         return ReplaceField(id, new IntPtr(target), Unb64(parts[3]), Unb64(parts[4]), Unb64(parts[5]));

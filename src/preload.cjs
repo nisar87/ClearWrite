@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('clearWrite', {
     ipcRenderer.on('app:open-updates', listener);
     return () => ipcRenderer.removeListener('app:open-updates', listener);
   },
+  onOpenPage: (callback) => {
+    const listener = (_event, page, tab) => callback(page, tab);
+    ipcRenderer.on('app:open-page', listener);
+    return () => ipcRenderer.removeListener('app:open-page', listener);
+  },
+  dismissWelcome: () => ipcRenderer.invoke('app:dismiss-welcome'),
+  deleteAllData: () => ipcRenderer.invoke('app:delete-data'),
   getState: () => ipcRenderer.invoke('app:get-state'),
   connect: () => ipcRenderer.invoke('app:connect'),
   cancelConnect: () => ipcRenderer.invoke('app:cancel-connect'),
@@ -66,7 +73,7 @@ contextBridge.exposeInMainWorld('clearWrite', {
   cardCopyAll: () => ipcRenderer.invoke('card:copy-all'),
   cardTransform: (action) => ipcRenderer.invoke('card:transform', action),
   cardPauseApp: () => ipcRenderer.invoke('card:pause-app'),
-  cardOpenSettings: () => ipcRenderer.invoke('card:open-settings'),
+  cardOpenSettings: (tab) => ipcRenderer.invoke('card:open-settings', tab),
   setAppEnabled: (name, enabled) => ipcRenderer.invoke('app:set-app-enabled', name, enabled),
   cardApply: (id, option) => ipcRenderer.invoke('card:apply', id, option),
   cardIgnore: (id) => ipcRenderer.invoke('card:ignore', id),

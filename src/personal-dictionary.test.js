@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -45,12 +45,13 @@ test('the dictionary persists in the given app-data folder and survives a restar
   assert.deepEqual(await restarted.load(), ['Nisar']);
 });
 
-test('a damaged dictionary file is reported, not overwritten, and invalid entries are skipped', async (t) => {
+test('a damaged dictionary file is reported and kept, and invalid entries are skipped', async (t) => {
   const dir = await tempDir(t);
   const file = path.join(dir, PERSONAL_DICTIONARY_FILE);
   await writeFile(file, '{not json');
   await assert.rejects(createPersonalDictionary(dir).load(), /could not be read/);
-  assert.equal(await readFile(file, 'utf8'), '{not json');
+  const kept = (await readdir(dir)).find((name) => name.startsWith(`${PERSONAL_DICTIONARY_FILE}.damaged-`));
+  assert.equal(await readFile(path.join(dir, kept), 'utf8'), '{not json');
   await writeFile(file, JSON.stringify({ version: 1, words: ['Good', 'two words', 7, 'Good'] }));
   assert.deepEqual(await createPersonalDictionary(dir).load(), ['Good']);
 });

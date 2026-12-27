@@ -14,7 +14,9 @@ const appDir = path.join(stage, 'app');
 await mkdir(appDir, { recursive: true });
 
 // Only explicitly public application inputs enter the package. Never copy the checkout.
-for (const name of ['src', 'public', 'assets', 'LICENSE', 'SIWC-DEVKIT-LICENSE.txt', 'THIRD_PARTY_NOTICES.md']) {
+const withoutChatGPT = process.env.CLEARWRITE_DIST_WITHOUT_CHATGPT === '1';
+const devkitLicense = withoutChatGPT ? [] : ['SIWC-DEVKIT-LICENSE.txt'];
+for (const name of ['src', 'public', 'assets', 'LICENSE', ...devkitLicense, 'THIRD_PARTY_NOTICES.md']) {
   await cp(path.join(root, name), path.join(appDir, name), {
     recursive: true,
     filter: (file) => !/\.test\.js$|editor-reader-fixture\.cs$/.test(file),
@@ -64,6 +66,8 @@ async function copyDependency(name, from, parent = appDir) {
       if (name === '@siwc/local' && parts[0] && !['dist', 'package.json'].includes(parts[0])) return false;
       // ONNX Runtime ships native binaries for every platform; the Windows x64 package needs one.
       if (name === 'onnxruntime-node' && parts[0] === 'bin' && ((parts[2] && parts[2] !== 'win32') || (parts[3] && parts[3] !== 'x64'))) return false;
+      // Only its GPU backend uses DirectML; the models run on the CPU.
+      if (name === 'onnxruntime-node' && parts.at(-1) === 'DirectML.dll') return false;
       return !parts.some((part) => ['node_modules', '.git', 'test', 'tests', '.cache'].includes(part));
     },
   });
@@ -86,7 +90,6 @@ async function copyDependency(name, from, parent = appDir) {
 const dependencies = {};
 // The ChatGPT DevKit is required unless the build explicitly opts out (CI builds a Gemini and
 // offline-only package this way). Never dropped silently.
-const withoutChatGPT = process.env.CLEARWRITE_DIST_WITHOUT_CHATGPT === '1';
 if (withoutChatGPT) console.log('Building WITHOUT the optional ChatGPT DevKit (CLEARWRITE_DIST_WITHOUT_CHATGPT=1).');
 for (const name of [...Object.keys(manifest.dependencies), ...(withoutChatGPT ? [] : ['@siwc/local'])]) {
   dependencies[name] = await copyDependency(name, root);
@@ -119,7 +122,7 @@ await build({
     files: ['**/*'],
     extraFiles: [
       { from: path.join(root, 'docs/GETTING-STARTED.md'), to: 'GETTING-STARTED.md' },
-      { from: path.join(root, 'SIWC-DEVKIT-LICENSE.txt'), to: 'SIWC-DEVKIT-LICENSE.txt' },
+      ...devkitLicense.map((name) => ({ from: path.join(root, name), to: name })),
       { from: path.join(root, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
       { from: path.join(root, 'LICENSE'), to: 'CLEARWRITE-LICENSE.txt' },
     ],
@@ -128,7 +131,8 @@ await build({
       oneClick: false, perMachine: false, allowElevation: false,
       allowToChangeInstallationDirectory: true, createDesktopShortcut: true,
       createStartMenuShortcut: true, runAfterFinish: false, deleteAppDataOnUninstall: false,
-      license: path.join(root, 'docs/DISTRIBUTION-LICENSE.txt'),
+      license: path.join(root, withoutChatGPT ? 'docs/DISTRIBUTION-LICENSE-PUBLIC.txt' : 'docs/DISTRIBUTION-LICENSE.txt'),
+      include: path.join(root, 'scripts/installer.nsh'),
       artifactName: 'ClearWrite-${version}-Setup-${arch}.${ext}',
     },
     artifactName: 'ClearWrite-${version}-Windows-${arch}.${ext}',

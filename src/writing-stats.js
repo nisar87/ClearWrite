@@ -4,11 +4,11 @@
 //     text while typing never counts it twice);
 //   - mistakes found: distinct findings per field and day;
 //   - fixed / dismissed: the writer's committed decisions (applied, copied or replaced);
-//   - history: each fix with a short snippet of text around it, for review. History can be
-//     turned off and cleared; turning it off deletes what was kept.
+//   - history: each fix with a short snippet of text around it, and how often each word was fixed.
+//     Both hold the writer's words, so both stop and are deleted when history is turned off.
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createUserFile, loadProblem } from './user-file.js';
 
 export const STATS_FILE = 'writing-stats.json';
 export const KEEP_DAYS = 90;
@@ -17,6 +17,7 @@ export const CHART_DAYS = 30;
 const MAX_SEEN_PER_DAY = 3000;
 const MAX_FIELDS_PER_DAY = 500;
 const MAX_MISTAKES = 500;
+const MAX_MISTAKE_LENGTH = 60;
 const CONTEXT = 32;
 
 const points = (value) => [...String(value ?? '')];
@@ -98,12 +99,14 @@ export function recordDecisions(stats, text, findings = [], { app = '', now = Da
     if (!fix) continue;
     entry.fixed += 1;
     changed = true;
-    const key = `${fix.from.toLocaleLowerCase()}\u0000${fix.to}`;
-    const mistake = mistakes.get(key) || { from: fix.from.toLocaleLowerCase(), to: fix.to, count: 0, last: 0 };
-    mistake.count += 1;
-    mistake.last = now;
-    mistakes.set(key, mistake);
     if (stats.historyEnabled) {
+      if (fix.from.length <= MAX_MISTAKE_LENGTH && fix.to.length <= MAX_MISTAKE_LENGTH) {
+        const key = `${fix.from.toLocaleLowerCase()}\u0000${fix.to}`;
+        const mistake = mistakes.get(key) || { from: fix.from.toLocaleLowerCase(), to: fix.to, count: 0, last: 0 };
+        mistake.count += 1;
+        mistake.last = now;
+        mistakes.set(key, mistake);
+      }
       stats.history.unshift({ id: randomUUID(), at: now, app: String(app || '').slice(0, 60), kind: String(finding.kind || (finding.source === 'learned' ? 'Learned' : 'Correction')).slice(0, 30), ...snippet(text, fix.start, fix.end, fix.to) });
     }
   }
@@ -115,8 +118,11 @@ export function recordDecisions(stats, text, findings = [], { app = '', now = Da
 export function prune(stats, now = Date.now()) {
   const oldest = dayKey(now - KEEP_DAYS * 86400000);
   for (const key of Object.keys(stats.days)) if (key < oldest) delete stats.days[key];
+  // Only today's per-field details are needed again; past days keep their totals.
+  for (const [key, entry] of Object.entries(stats.days)) if (key < dayKey(now)) { entry.fields = {}; entry.seen = []; }
   const cutoff = now - KEEP_DAYS * 86400000;
   stats.history = stats.history.filter((item) => item.at >= cutoff).slice(0, MAX_HISTORY);
+  stats.mistakes = stats.mistakes.filter((item) => item.last >= cutoff);
   return stats;
 }
 
@@ -160,9 +166,9 @@ export function parseStatsFile(contents) {
       };
     }
   }
-  if (Array.isArray(parsed?.mistakes)) {
+  if (Array.isArray(parsed?.mistakes) && stats.historyEnabled) {
     stats.mistakes = parsed.mistakes.filter((item) => typeof item?.from === 'string' && typeof item?.to === 'string')
-      .map((item) => ({ from: item.from.slice(0, 60), to: item.to.slice(0, 60), count: Math.max(0, Number(item.count) || 0), last: Number(item.last) || 0 })).slice(0, MAX_MISTAKES);
+      .map((item) => ({ from: item.from.slice(0, MAX_MISTAKE_LENGTH), to: item.to.slice(0, MAX_MISTAKE_LENGTH), count: Math.max(0, Number(item.count) || 0), last: Number(item.last) || 0 })).slice(0, MAX_MISTAKES);
   }
   if (Array.isArray(parsed?.history) && stats.historyEnabled) {
     stats.history = parsed.history.filter((item) => typeof item?.id === 'string' && Number.isFinite(item.at) && typeof item.from === 'string' && typeof item.to === 'string')
@@ -175,27 +181,19 @@ export function parseStatsFile(contents) {
 export function createWritingStats(directory) {
   const file = path.join(directory, STATS_FILE);
   let stats = emptyStats();
-  let writes = Promise.resolve();
+  const stored = createUserFile(file);
   let timer;
-  const persist = () => {
-    writes = writes.catch(() => {}).then(async () => {
-      await mkdir(directory, { recursive: true });
-      const temporary = `${file}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temporary, JSON.stringify(stats), { flag: 'wx' });
-        await rename(temporary, file);
-      } finally {
-        await unlink(temporary).catch(() => {});
-      }
-    });
-    return writes;
-  };
+  let loaded = false;
+  const persist = () => stored.save(() => JSON.stringify(stats));
   // Reviews happen at every pause in typing; their counts are saved a little later, together.
   const persistSoon = () => { clearTimeout(timer); timer = setTimeout(() => { void persist().catch(() => {}); }, 4000); };
   return {
     async load() {
-      try { stats = prune(parseStatsFile(await readFile(file, 'utf8'))); }
-      catch (error) { if (error.code !== 'ENOENT') stats = emptyStats(); }
+      const { value, problem } = await stored.load(parseStatsFile);
+      loaded = true;
+      // A file that cannot be read may have had history turned off, so it stays off.
+      stats = value ? prune(value) : { ...emptyStats(), historyEnabled: !problem };
+      if (problem) throw new Error(loadProblem('Your writing history', problem));
       return summarize(stats);
     },
     summary: (now) => summarize(stats, now),
@@ -209,14 +207,16 @@ export function createWritingStats(directory) {
     },
     async setHistoryEnabled(enabled) {
       stats.historyEnabled = Boolean(enabled);
-      if (!stats.historyEnabled) stats.history = [];
+      if (!stats.historyEnabled) { stats.history = []; stats.mistakes = []; }
       clearTimeout(timer);
       await persist();
     },
-    async clearHistory() { stats.history = []; clearTimeout(timer); await persist(); },
+    async clearHistory() { stats.history = []; stats.mistakes = []; clearTimeout(timer); await persist(); },
     async removeEntry(id) { stats.history = stats.history.filter((item) => item.id !== id); clearTimeout(timer); await persist(); },
     async resetStats() { stats = { ...emptyStats(), historyEnabled: stats.historyEnabled, history: stats.history }; clearTimeout(timer); await persist(); },
     entry: (id) => stats.history.find((item) => item.id === id),
-    flush: () => { clearTimeout(timer); return persist(); },
+    // Before the file has been read there is nothing to save: a second copy of ClearWrite, which
+    // closes at once, must not replace it with an empty one.
+    flush: async () => { clearTimeout(timer); if (loaded) await persist(); },
   };
 }

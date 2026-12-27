@@ -36,7 +36,11 @@ for (const component of ['offline', 'windows']) {
 }
 await readFile(path.join(app, 'assets/icon.ico'));
 for (const name of ['input-helper', 'input-helper-uia3', 'focus-native', 'editor-reader', 'native-editor-reader']) await readFile(path.join(app, 'src/compiled', `${name}.dll`));
-for (const name of ['GETTING-STARTED.md', 'CLEARWRITE-LICENSE.txt', 'SIWC-DEVKIT-LICENSE.txt', 'THIRD_PARTY_NOTICES.md']) await readFile(path.join(directory, name));
+await readFile(path.join(app, 'assets/licenses/MIT-COMPONENTS.txt'));
+// The DevKit's noncommercial license comes with the DevKit, and only then.
+const devkit = Boolean(build.dependencies['@siwc/local']);
+assert.equal((await readdir(directory)).includes('SIWC-DEVKIT-LICENSE.txt'), devkit);
+for (const name of ['GETTING-STARTED.md', 'CLEARWRITE-LICENSE.txt', 'THIRD_PARTY_NOTICES.md']) await readFile(path.join(directory, name));
 if (build.dependencies['electron-updater']) {
   const yaml = createRequire(import.meta.url)('js-yaml');
   const config = yaml.load(await readFile(path.join(directory, 'resources/app-update.yml'), 'utf8'));

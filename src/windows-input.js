@@ -81,9 +81,12 @@ async function request(action, target = 0, fields = [], timeout = REQUEST_TIMEOU
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       state.pending.delete(id);
-      reject(new Error('Windows did not complete the action in time. Nothing else was changed.'));
-      // A stuck helper is replaced on the next request.
-      state.child.kill();
+      reject(new Error('The app did not respond. Check your text there before you try again.'));
+      // The next request gets a new helper. This one may still finish and put the user's clipboard
+      // back, so it is asked to stop and only ended if it stays stuck.
+      if (helpers.get(kind) === state) helpers.delete(kind);
+      state.child.stdin.end();
+      setTimeout(() => { if (state.child.exitCode === null) state.child.kill(); }, 8000).unref();
     }, timeout);
     state.pending.set(id, { resolve, reject, timer });
     state.child.stdin.write(`${id} ${action} ${Number(target) || 0} ${fields.map(b64).join(' ')}\n`);
@@ -107,19 +110,22 @@ export async function validateWindowsInput(kind = 'managed') {
 }
 
 // Copies the current selection in the foreground app and restores the user's clipboard.
-// Returns { target, copied, text, x, y }: copied is false when nothing was selected.
-export async function captureSelection() {
-  const result = await request('capture');
+// Returns { target, copied, excluded, text, x, y }: copied is false when nothing was selected.
+// excludedApps: process names in which nothing is copied; `excluded` is then true.
+export async function captureSelection({ excludedApps = [] } = {}) {
+  const result = await request('capture', 0, excludedApps.length ? [excludedApps.join('\n')] : []);
   if (!Number.isSafeInteger(result.target)) throw new Error('Windows returned an invalid selection status.');
-  return { target: result.target, copied: result.copied === true, text: unb64(result.text), x: result.x, y: result.y };
+  return { target: result.target, copied: result.copied === true, excluded: result.excluded === true, text: unb64(result.text), x: result.x, y: result.y };
 }
 
 // Replaces the selection in `target` with `replacement`, only if the selection still equals
-// `expected` (re-copied and compared just before pasting).
+// `expected` (re-copied and compared just before pasting). Returns { verified }: false when the app
+// gives no way to see whether the text changed.
 export async function replaceSelectionInWindow({ target, expected, replacement }) {
   if (!Number.isSafeInteger(target) || target <= 0) throw new Error('The original text window is no longer available.');
   if (typeof expected !== 'string' || typeof replacement !== 'string') throw new Error('Nothing to replace.');
-  await request('replace-selection', target, ['', expected, replacement]);
+  const result = await request('replace-selection', target, ['', expected, replacement]);
+  return { verified: result.verified === true };
 }
 
 // Replaces the whole verified field (`runtimeId`, value exactly `expected`) with `replacement`.

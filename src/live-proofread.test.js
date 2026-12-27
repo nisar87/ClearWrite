@@ -108,6 +108,7 @@ test('suggestions keep the field\'s Windows line endings', async () => {
   const { matchLineEndings } = await import('./live-proofread.js');
   assert.equal(matchLineEndings('One line.\r\nTwo line.', 'One line.\nTwo lines.'), 'One line.\r\nTwo lines.');
   assert.equal(matchLineEndings('One line.\nTwo line.', 'One line.\r\nTwo lines.'), 'One line.\nTwo lines.');
+  assert.equal(matchLineEndings('One line.\rTwo line.', 'One line.\nTwo lines.'), 'One line.\rTwo lines.', 'Word separates paragraphs with a lone carriage return');
 });
 
 test('unsafe AI rewrites are rejected in favour of no suggestion', async () => {

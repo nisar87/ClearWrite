@@ -56,7 +56,8 @@ export function isModelSentence(sentence) {
 let worker;
 let ready;
 let status;
-let restarted = false;
+const MAX_RESTARTS = 5;
+let restarts = 0;
 let running;
 let waiting = [];
 let nextId = 1;
@@ -111,7 +112,11 @@ export function warmGrammarModel() {
     worker.on('error', () => {
       settle({ available: false, error: 'The grammar model stopped unexpectedly.' });
       release();
-      if (!restarted) { restarted = true; ready = undefined; status = undefined; void warmGrammarModel(); }
+      if (restarts >= MAX_RESTARTS) return;
+      // At once the first time, then after a growing wait, so a crash loop cannot load the PC.
+      const wait = restarts ? 10_000 * 3 ** restarts : 0;
+      restarts += 1;
+      setTimeout(() => { ready = undefined; status = undefined; void warmGrammarModel(); }, wait).unref();
     });
   });
   return ready;

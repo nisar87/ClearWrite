@@ -503,7 +503,7 @@ $('list-fix').addEventListener('click', (event) => listAction(event.currentTarge
 $('list-undo').addEventListener('click', (event) => listAction(event.currentTarget, () => call('cardUndo')));
 $('list-empty-open').addEventListener('click', (event) => listAction(event.currentTarget, () => call('cardOpenPanel')));
 $('list-error-close').addEventListener('click', hideError);
-$('list-hint-open').addEventListener('click', (event) => listAction(event.currentTarget, () => call('cardOpenSettings')));
+$('list-hint-open').addEventListener('click', (event) => listAction(event.currentTarget, () => call('cardOpenSettings', 'ai')));
 document.querySelectorAll('.rewrite-button').forEach((node) => node.addEventListener('click', () => rewrite(node)));
 $('list-more').addEventListener('click', (event) => {
   event.stopPropagation();

@@ -1,9 +1,8 @@
 // Personal dictionary: names and uncommon words the user explicitly added.
 // Stored as JSON in the user's app-data folder (outside the repository). Words are never
 // logged and never sent anywhere; they are only given to the on-device Harper checker.
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { createUserFile, loadProblem } from './user-file.js';
 
 export const PERSONAL_DICTIONARY_FILE = 'personal-dictionary.json';
 export const MAX_DICTIONARY_WORDS = 2000;
@@ -50,26 +49,14 @@ export function parseDictionaryFile(contents) {
 export function createPersonalDictionary(directory) {
   const file = path.join(directory, PERSONAL_DICTIONARY_FILE);
   let words = [];
-  let writes = Promise.resolve();
-  const persist = () => {
-    writes = writes.catch(() => {}).then(async () => {
-      await mkdir(directory, { recursive: true });
-      const temporary = `${file}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temporary, JSON.stringify({ version: 1, words }, null, 2), { flag: 'wx' });
-        await rename(temporary, file);
-      } finally { await unlink(temporary).catch(() => {}); }
-    });
-    return writes;
-  };
+  const stored = createUserFile(file);
+  const persist = () => stored.save(() => JSON.stringify({ version: 1, words }, null, 2));
   return {
     file,
     async load() {
-      try { words = parseDictionaryFile(await readFile(file, 'utf8')); }
-      catch (error) {
-        if (error.code !== 'ENOENT') throw new Error('The personal dictionary could not be read; it was left unchanged.');
-        words = [];
-      }
+      const { value, problem } = await stored.load(parseDictionaryFile);
+      words = value || [];
+      if (problem) throw new Error(loadProblem('The personal dictionary', problem));
       return [...words];
     },
     list: () => [...words],

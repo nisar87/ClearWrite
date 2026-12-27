@@ -52,6 +52,7 @@ test('app restrictions always honor protected and user-excluded processes', () =
   assert.equal(isProcessAllowed('notepad.exe', true, ['notepad']), true);
   assert.equal(isProcessAllowed('chrome', true, ['notepad']), false);
   assert.equal(isProcessAllowed('powershell', false, []), false);
+  assert.equal(isProcessAllowed('KeePassXC.exe', false, []), false);
   assert.equal(isProcessAllowed('custom-editor', false, [], ['custom-editor']), false);
 });
 

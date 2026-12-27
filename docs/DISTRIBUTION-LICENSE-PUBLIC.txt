@@ -1,0 +1,14 @@
+ClearWrite for Windows (beta)
+
+ClearWrite's own code is MIT licensed (CLEARWRITE-LICENSE.txt). You may use it
+for any purpose, including at work.
+
+It includes third-party components under their own licenses. They are listed in
+THIRD_PARTY_NOTICES.md, installed beside ClearWrite.exe.
+
+This package does not include ChatGPT sign-in. AI assistance is optional and off
+until you turn it on; it uses your own Google Gemini API key, and Google's terms
+and limits apply to it.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. See
+CLEARWRITE-LICENSE.txt in full.

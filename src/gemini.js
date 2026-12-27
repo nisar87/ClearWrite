@@ -1,3 +1,4 @@
+const MODEL_LIST_TIMEOUT_MS = 15_000;
 const API_ROOT = 'https://generativelanguage.googleapis.com/v1beta';
 
 // Google answers a wrong key with 400, like any malformed request; only the body tells them apart.
@@ -10,7 +11,7 @@ async function isRejectedKey(response) {
 function responseError(status, rejectedKey) {
   if (rejectedKey) return new Error('Google rejected this Gemini API key, or Gemini API access is not enabled for its project.');
   if (status === 404) return new Error('Google could not find that Gemini model. Refresh the model list and choose another.');
-  if (status === 429) return new Error('Gemini rate limit reached. Wait a moment and try again.');
+  if (status === 429) return Object.assign(new Error('Gemini rate limit reached. Wait a moment and try again.'), { code: 'RATE_LIMIT' });
   if (status >= 500) return new Error('Gemini is temporarily unavailable. Try again shortly.');
   return new Error(`Gemini request failed (${status}). Check the key, model, and request settings.`);
 }
@@ -23,7 +24,8 @@ async function request(url, apiKey, options = {}, fetchImpl = fetch) {
       headers: { 'x-goog-api-key': apiKey, ...options.headers },
     });
   } catch (error) {
-    if (options.signal?.aborted) throw error;
+    if (options.signal?.aborted && error?.name !== 'TimeoutError') throw error;
+    if (error?.name === 'TimeoutError' && options.method === 'POST') throw error;
     throw new Error('Could not reach Gemini. Check your internet connection and try again.');
   }
   if (!response.ok) throw responseError(response.status, await isRejectedKey(response));
@@ -31,7 +33,7 @@ async function request(url, apiKey, options = {}, fetchImpl = fetch) {
 }
 
 export async function listGeminiModels(apiKey, fetchImpl = fetch) {
-  const response = await request(`${API_ROOT}/models?pageSize=100`, apiKey, {}, fetchImpl);
+  const response = await request(`${API_ROOT}/models?pageSize=100`, apiKey, { signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS) }, fetchImpl);
   let body;
   try { body = await response.json(); }
   catch { throw new Error('Google returned an unreadable Gemini model list.'); }
@@ -80,6 +82,7 @@ export async function streamGemini({ apiKey, model, input, instructions, signal,
   const decoder = new TextDecoder();
   let buffer = '';
   let result = '';
+  let finishReason = '';
   const consume = (line) => {
     if (!line.startsWith('data:')) return;
     const data = line.slice(5).trim();
@@ -88,6 +91,7 @@ export async function streamGemini({ apiKey, model, input, instructions, signal,
     try { payload = JSON.parse(data); }
     catch { throw new Error('Gemini returned an invalid response stream.'); }
     result += appendText(payload, onDelta);
+    finishReason = payload.candidates?.[0]?.finishReason || finishReason;
   };
 
   try {
@@ -103,5 +107,7 @@ export async function streamGemini({ apiKey, model, input, instructions, signal,
   } finally {
     reader.releaseLock();
   }
+  // A shortened answer must never pass for a correction: applying it would delete the rest.
+  if (result && finishReason !== 'STOP') throw new Error('Gemini stopped before it finished its answer. Try again.');
   return { text: result };
 }
